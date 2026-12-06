@@ -972,7 +972,9 @@
       <h2>局限</h2><ul><li>免费数据可能有缺漏和误差；估值历史约 10 年，每周一个点左右。</li>
       <li>回放用前复权价格（已含分红再投入），不计交易费用和停牌；股票池用的是现在的成分股（会高估历史表现）。</li>
       <li>这是方法演示，不是投资建议。</li></ul>
-      <h2>数据来源</h2><p>默认用 <a href="https://github.com/akfamily/akshare" target="_blank" rel="noopener noreferrer">AKShare</a>（中证指数官网成分股、百度股市通估值、新浪行情、东方财富财报、巨潮行业）。图表用 TradingView Lightweight Charts 和手写 SVG。</p></div>`;
+      <h2>数据来源</h2><p>默认用免费的 <a href="https://github.com/akfamily/akshare" target="_blank" rel="noopener noreferrer">AKShare</a>（中证指数官网成分股、百度股市通估值、新浪行情、东方财富财报、巨潮行业）。图表用 TradingView Lightweight Charts 和手写 SVG。</p>
+      <p><b>数据不是实时的：</b>行情是每天收盘价，估值历史大约每周一个点，年报按公布时间更新。可以每天重跑一次（约 5 分钟），也可以让 AI 设成每天收盘后自动运行。</p>
+      <p><b>需要实时或更稳定的数据，可以自己购买，再让 AI 接进来：</b>A 股和港股推荐 <a href="https://tushare.pro" target="_blank" rel="noopener noreferrer">Tushare</a>（几百元一年），港股、美股等海外市场推荐 <a href="https://open.longbridge.com" target="_blank" rel="noopener noreferrer">Longbridge 长桥</a>（免费注册）。对你的 AI 说「我有 tushare 的 token，加一个 tushare 数据源，估值和行情优先用它」。</p></div>`;
   }
 
   // ---------- 路由 ----------
