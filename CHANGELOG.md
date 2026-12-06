@@ -1,6 +1,6 @@
 # 更新记录
 
-## 未发布
+## 0.2.3 - 2026-12-06
 
 ### 新增
 - 新命令 `daily`：跑一遍完整股票池，再列出今天该扫描的跟踪，结果追加一行进 `data/daily.log`。`daily --schedule` 设成每个工作日 18:30 自动跑（Mac 用 launchd，睡着错过的醒来补跑；Linux 用 crontab；Windows 用任务计划程序），`--unschedule` 取消。
