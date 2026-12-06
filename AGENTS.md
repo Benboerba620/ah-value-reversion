@@ -8,6 +8,7 @@
 - 用一键安装装的，依赖在项目里的 `.venv`：下面的 `python` 一律换成 `.venv/bin/python`（Windows：`.venv\Scripts\python.exe`）。用户自己敲命令时，告诉他用 `./avr.sh <命令>`（Windows：`.\avr.bat <命令>`），效果和 `python -m avr <命令>` 一样。
 - 入口只有一个：`python -m avr <命令>`。
   - `run` 用真实数据跑（`--sample` 只跑 settings.yaml 里的 20 家典型公司，`--limit 20` 只跑前 20 只，`--symbols 600519 00700` 只跑指定股票）
+  - `daily` 每天更新：跑完整股票池并列出今天的跟踪，结果追加进 `data/daily.log`；`--schedule` 设成每个工作日 18:30 自动跑（Mac launchd / Linux crontab / Windows 任务计划程序，`--at 19:00` 改时间），`--unschedule` 取消
   - `snapshot` 装入项目自带的数据快照（`snapshot/data-snapshot.zip`，完整股票池的真实结果）；`--force` 覆盖现有结果
   - `demo` 没网时用虚构数据生成演示结果
   - `track` 列出今天该扫描的跟踪，写进 `tracking/_scan.md`
@@ -42,6 +43,8 @@
 ## 用户要加一个数据源
 
 例：「我有 tushare 的 token」「我有一份自己整理的估值 Excel」。
+
+- **Tushare**：已内置（`avr/sources/tushare_source.py`，A 股逐日估值和行情）。按文件开头的步骤启用：token 写进项目根目录 `.env`（一行 `TUSHARE_TOKEN=...`，已在 .gitignore；不要只写进 ~/.zshrc，`daily --schedule` 的自动任务读不到），`sources` 改成 `[csv, tushare, akshare]`，再 `probe 600036 --no-cache` 看估值后面是不是 `[tushare]`。
 
 - **有现成文件（Excel/CSV）**：不用写代码。存成 CSV 放进 `data/custom/`，文件名和列名见 `avr/sources/csv_source.py` 开头。`csv` 已经排在 `settings.yaml` 的 `sources` 第一位，放进去就会优先用。
 - **有接口**：复制 `avr/sources/TEMPLATE.py` 为 `avr/sources/<名字>_source.py`，只实现能提供的方法，返回格式按 `avr/sources/base.py` 开头的「数据约定」。把 `<名字>` 加进 `settings.yaml` 的 `sources`。密钥从环境变量读，不写进代码和配置文件。
@@ -92,5 +95,5 @@ tests/                  测试；tests/fixtures/ 是真实接口返回的小样�
 ## 不要做的事
 
 - 不要为了让测试通过去改测试的预期值，除非用户确认规则本来就变了。
-- 不要把 `data/` 下的缓存或结果提交进 git。
+- 不要把 `data/` 下的缓存或结果提交进 git。付费数据源（Tushare 等）下载的数据不能进快照，`snapshot --make` 会拒绝用到它们的结果，只打包 AKShare 缓存。
 - 回放里的每一天只能用当天以前的数据（估值、年报都一样）。改回放代码时保持这一点，`tests/test_analytics.py` 和 `tests/test_strategy.py` 里有对应的检查。

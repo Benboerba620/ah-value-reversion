@@ -41,7 +41,8 @@ sample:
   - "000002"   # 万科A（地产）
 
 # 数据源，按顺序尝试：前一个取不到或报错，就换下一个。
-# 内置：akshare（免费，默认）、csv（读 data/custom/ 下你自己放的文件）、demo（虚构演示数据）
+# 内置：akshare（免费，默认）、csv（读 data/custom/ 下你自己放的文件）、demo（虚构演示数据）、
+#       tushare（要自己的 token，A 股逐日估值和行情；启用方法见 avr/sources/tushare_source.py 开头，改成 [csv, tushare, akshare]）
 # 自己加数据源：照 avr/sources/TEMPLATE.py 写一个文件，再把文件名加到这里。
 sources: [csv, akshare]
 

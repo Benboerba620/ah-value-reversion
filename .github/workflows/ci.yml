@@ -40,6 +40,21 @@ jobs:
       - run: ./avr.sh check
       - name: 装好后看到的是自带的数据快照
         run: .venv/bin/python -c "import json; r = json.load(open('data/out/run.json', encoding='utf-8')); assert r['snapshot'] and r['scope'] == 'universe'"
+      - name: daily --schedule 能设上、真能按时执行、能取消
+        timeout-minutes: 25
+        run: |
+          ./avr.sh daily --schedule
+          if [ "$(uname)" = "Darwin" ]; then
+            launchctl print "gui/$(id -u)/com.ah-value-reversion.daily" >/dev/null
+            launchctl kickstart "gui/$(id -u)/com.ah-value-reversion.daily"
+            for i in $(seq 1 120); do [ -s data/daily.log ] && break; sleep 10; done
+            cat data/daily.log data/daily.out.log 2>/dev/null || true
+            test -s data/daily.log
+          else
+            crontab -l | grep -q "ah-value-reversion daily"
+          fi
+          ./avr.sh daily --unschedule
+          if [ "$(uname)" = "Darwin" ]; then ! launchctl print "gui/$(id -u)/com.ah-value-reversion.daily" >/dev/null 2>&1; else ! crontab -l 2>/dev/null | grep -q "ah-value-reversion daily"; fi
 
   install-windows:
     runs-on: windows-latest
@@ -57,6 +72,22 @@ jobs:
           call avr.bat check || exit /b 1
           call avr.bat --version || exit /b 1
           .venv\Scripts\python.exe -c "import json; r = json.load(open('data/out/run.json', encoding='utf-8')); assert r['snapshot'] and r['scope'] == 'universe'" || exit /b 1
+      - name: daily --schedule 能设上、真能按时执行、能取消
+        shell: powershell
+        timeout-minutes: 25
+        run: |
+          .\avr.bat daily --schedule
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          schtasks /Query /TN "ah-value-reversion daily"
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          schtasks /Run /TN "ah-value-reversion daily"
+          for ($i = 0; $i -lt 120; $i++) { if (Test-Path data\daily.log) { break }; Start-Sleep 10 }
+          Get-Content data\daily.log -ErrorAction SilentlyContinue
+          if (-not (Test-Path data\daily.log)) { exit 1 }
+          .\avr.bat daily --unschedule
+          schtasks /Query /TN "ah-value-reversion daily" 2>$null
+          if ($LASTEXITCODE -eq 0) { exit 1 }
+          exit 0
       - name: README 里那行 irm | iex（从 GitHub 下载这次提交的脚本，在空文件夹里运行）
         shell: powershell
         run: |

@@ -19,6 +19,7 @@ from typing import Any, Dict, Optional
 from .config import Config
 
 MANIFEST = "manifest.json"
+PUBLIC_SOURCES = ("akshare",)  # 可以随项目公开的数据源
 
 
 def snapshot_path(cfg: Config) -> Path:
@@ -34,6 +35,11 @@ def make(cfg: Config) -> Dict[str, Any]:
     run = json.loads(run_file.read_text(encoding="utf-8"))
     if run.get("mode") != "live" or run.get("scope") != "universe":
         raise RuntimeError(f"快照要用完整股票池的真实结果（现在是 mode={run.get('mode')}，scope={run.get('scope')}），先运行 run")
+    # 快照会公开到 GitHub：只收免费的 AKShare 数据。用过付费数据源（Tushare 等）或自己放的 CSV 的结果不打包
+    others = sorted(set(run.get("sources_used") or {}) - set(PUBLIC_SOURCES))
+    if others:
+        raise RuntimeError(f"这次结果用到了 {', '.join(others)} 的数据，不能打包进公开快照。"
+                           f"从 settings.yaml 的 sources 里去掉它们，重新 run 后再打包")
     manifest = {"as_of": run.get("as_of"), "generated_at": run.get("generated_at"), "scope": run.get("scope"),
                 "universe_size": run.get("universe_size"), "finalists": len(run.get("finalists") or []),
                 "version": run.get("version")}
@@ -44,6 +50,8 @@ def make(cfg: Config) -> Dict[str, Any]:
         zf.writestr(MANIFEST, json.dumps(manifest, ensure_ascii=False, indent=2))
         for base, prefix in ((cache, "cache"), (out, "out")):
             for f in sorted(base.rglob("*.json")):
+                if prefix == "cache" and not f.name.startswith(tuple(f"{n}__" for n in PUBLIC_SOURCES)):
+                    continue  # 别的数据源下载的原始数据留在本机
                 zf.write(f, f"{prefix}/{f.relative_to(base).as_posix()}")
     tmp.replace(dest)
     manifest["size_mb"] = round(dest.stat().st_size / 1e6, 1)

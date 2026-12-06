@@ -7,3 +7,4 @@ __pycache__/
 reasons/_queue.md
 .venv/
 tracking/_scan.md
+.env

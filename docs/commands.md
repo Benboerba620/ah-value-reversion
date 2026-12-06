@@ -28,6 +28,9 @@ curl -fsSL https://raw.githubusercontent.com/Benboerba620/ah-value-reversion/mai
 |---|---|
 | 打开看板（有真实结果看真实的，没有就看演示） | `./avr.sh`（Windows 双击 `avr.bat`，Mac 也可以双击 `avr.command`） |
 | 用最新数据重跑完整股票池（快照里没过期的数据接着用：约 5 分钟；每年新年报出来后第一次要补下年报，约 35 分钟；同一天再跑约 10 秒） | `./avr.sh run` |
+| 每天更新一次（完整股票池 + 列出今天的跟踪，结果追加进 `data/daily.log`） | `./avr.sh daily` |
+| 设成每个工作日 18:30 自动更新（`--at 19:00` 改时间；Mac 睡着错过的醒来补跑，电脑关机不跑） | `./avr.sh daily --schedule` |
+| 取消自动更新 | `./avr.sh daily --unschedule` |
 | 只跑 20 家典型公司（名单在 `config/settings.yaml` 的 `sample`） | `./avr.sh run --sample` |
 | 换回项目自带的数据快照 | `./avr.sh snapshot --force` |
 | 先试股票池前 20 只 | `./avr.sh run --limit 20` |

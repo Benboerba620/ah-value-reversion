@@ -1,5 +1,15 @@
 # 更新记录
 
+## 未发布
+
+### 新增
+- 新命令 `daily`：跑一遍完整股票池，再列出今天该扫描的跟踪，结果追加一行进 `data/daily.log`。`daily --schedule` 设成每个工作日 18:30 自动跑（Mac 用 launchd，睡着错过的醒来补跑；Linux 用 crontab；Windows 用任务计划程序），`--unschedule` 取消。
+- 内置 Tushare 数据源（`avr/sources/tushare_source.py`，默认不启用）：A 股逐日 PE、PB 和前复权行情。在项目根目录 `.env` 写一行 `TUSHARE_TOKEN=...`、把 `sources` 改成 `[csv, tushare, akshare]` 即可；港股、年报、行业仍由 AKShare 提供，没权限或取不到时自动换 AKShare。不走系统代理。
+
+### 改进
+- `snapshot --make` 只打包 AKShare 数据：结果里用到 Tushare 等其他数据源时拒绝打包，缓存里别的数据源的文件也不打包，付费数据不会随项目公开。
+- 文档里免费估值的更新频率改成实测的「大约每 5 天一个点」（以前写每周）。
+
 ## 0.2.2 - 2026-12-06
 
 ### 改进

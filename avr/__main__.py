@@ -1,6 +1,7 @@
 """命令行入口：python -m avr <命令>
 
   run      用真实数据跑一遍筛选和回放（--sample 只跑 20 家典型公司，约 2~3 分钟）
+  daily    每天更新用：跑完整股票池并列出今天的跟踪；--schedule 设成每个工作日自动跑
   snapshot 装入项目自带的数据快照（350 只的真实结果）；维护者用 --make 重新打包
   demo     没网时用虚构数据生成一份演示结果（几秒钟）
   serve    打开看板网页（默认 http://127.0.0.1:8765）
@@ -83,7 +84,7 @@ def cmd_snapshot(args) -> int:
             return 0
         m = snapshot.restore(cfg, force=args.force)
     except Exception as exc:  # 快照坏了或格式不对
-        print(f"快照装不进来：{exc}", file=sys.stderr)
+        print(f"{'快照没打包成' if args.make else '快照装不进来'}：{exc}", file=sys.stderr)
         return 1
     if m:
         print(f"已装入数据快照：参考日期 {m['as_of']}，{m['universe_size']} 只 → {m['finalists']} 只通过。")
@@ -94,6 +95,24 @@ def cmd_snapshot(args) -> int:
         return 1
     print(f"已经有结果了，没有覆盖。要换成快照：{command('snapshot --force')}")
     return 0
+
+
+def cmd_daily(args) -> int:
+    from . import daily
+
+    cfg = _load_cfg()
+    try:
+        if args.unschedule:
+            print(daily.unschedule(cfg))
+            return 0
+        if args.schedule:
+            print(daily.schedule(cfg, args.at))
+            print(f"每次的结果追加在 {daily.log_path(cfg).relative_to(cfg.root)}。取消：{command('daily --unschedule')}")
+            return 0
+    except Exception as exc:
+        print(f"定时任务没设成：{exc}。可以把这句话发给你的 AI，让它帮你设。", file=sys.stderr)
+        return 1
+    return daily.run_daily(cfg)
 
 
 def cmd_check(args) -> int:
@@ -193,6 +212,10 @@ def main(argv=None) -> int:
     p.add_argument("--port", type=int)
     p.add_argument("--open", action="store_true", help="自动打开浏览器")
     sub.add_parser("check", help="检查配置、原因卡和跟踪")
+    p = sub.add_parser("daily", help="每天更新：跑完整股票池并列出今天的跟踪")
+    p.add_argument("--schedule", action="store_true", help="设成每个工作日自动跑")
+    p.add_argument("--unschedule", action="store_true", help="取消自动跑")
+    p.add_argument("--at", default="18:30", help="自动跑的时间，默认 18:30（A 股、港股都已收盘）")
     p = sub.add_parser("snapshot", help="装入随项目附带的数据快照（完整股票池的真实结果）")
     p.add_argument("--force", action="store_true", help="已有结果也换成快照")
     p.add_argument("--make", action="store_true", help="维护者用：把当前数据和结果打包成快照")
@@ -202,7 +225,7 @@ def main(argv=None) -> int:
     p.add_argument("--no-cache", action="store_true", help="不用缓存，直接问数据源")
     args = parser.parse_args(argv)
     handlers = {"demo": cmd_demo, "run": cmd_run, "serve": cmd_serve, "check": cmd_check, "track": cmd_track, "probe": cmd_probe,
-                "snapshot": cmd_snapshot}
+                "snapshot": cmd_snapshot, "daily": cmd_daily}
     if args.cmd not in handlers:
         parser.print_help()
         return 0
