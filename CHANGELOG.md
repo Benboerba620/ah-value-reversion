@@ -11,6 +11,9 @@
 ### 改进
 - 程序提示的命令跟着安装方式变：一键安装的显示 `./avr.sh …` 或 `.\avr.bat …`，自己装环境的显示 `python -m avr …`。
 - 屏蔽 macOS 自带 Python 上 urllib3 的英文 OpenSSL 警告（不影响联网）。
+
+### 修复
+- 新版 pandas（Python 3.15 环境）生成结果时对日期列四舍五入报警告；CI 里本项目代码的警告改为直接算失败。
 - CI 加上：Ubuntu、macOS、Windows 上真跑一键安装；Windows 分别测双击、`irm | iex`、没有 git 时下载压缩包三条路；测试矩阵加 Windows + Python 3.13。
 
 ## 0.1.0 - 2026-12-06

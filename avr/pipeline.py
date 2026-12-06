@@ -122,7 +122,10 @@ def _detail(ctx: RuleContext, rec: Dict[str, Any], rules: Dict[str, Any]) -> Dic
     out["replay"] = rp
     out["combined_percentile"] = comb[comb["date"] >= start].to_dict(orient="records")
     shown = price[price["date"] >= start]
-    out["price"] = shown[["date", "open", "high", "low", "close"]].round(4).to_dict(orient="records")
+    ohlc = ["open", "high", "low", "close"]
+    shown = shown[["date"] + ohlc].copy()
+    shown[ohlc] = shown[ohlc].round(4)  # 只对价格四舍五入；新版 pandas 对日期列调用 round 会警告
+    out["price"] = shown.to_dict(orient="records")
     # 当前计划用分位最低的那个指标估算目标价
     views = val_metrics.get("views", {})
     best = None

@@ -22,7 +22,7 @@ jobs:
       - run: pip install -r requirements-dev.txt
       - run: python -m avr check
       - run: python -m avr demo
-      - run: python -m pytest -q
+      - run: python -m pytest -q -W error::UserWarning:avr
 
   # 一键安装：在干净的机器上真跑一遍安装脚本（不打开看板）
   install-unix:
