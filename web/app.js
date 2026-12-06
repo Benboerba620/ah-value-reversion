@@ -969,11 +969,11 @@
       <li><b>网格回放和监控</b>：按规则回放过去几年：信号出现买第一格，每跌一段加一格，估值回到中位数卖出，基本面变坏停止加格。</li></ol>
       <h2>图里的 ROIC 怎么算</h2><p>ROIC（投入资本回报率）=（税前利润 + 利息支出）×（1 − 有效税率）÷（股东权益合计 + 有息负债），用最新一份已经公布的年报。有效税率 = 所得税 ÷ 税前利润，限制在 0~50%。银行、保险、券商不算。ROIC 只用来画图，不参与筛选和打分。</p>
       <h2>回放怎么避免「事后诸葛亮」</h2><p>每一天只用当天以前的估值历史算分位，只用当天已经公布的年报判断现金流，信号在收盘后才知道、下一个交易日开盘才成交。</p>
-      <h2>局限</h2><ul><li>免费数据可能有缺漏和误差；估值历史约 10 年，大约每 5 天一个点（启用 Tushare 后 A 股每个交易日一个点）。</li>
+      <h2>局限</h2><ul><li>免费数据可能有缺漏和误差；估值历史约 10 年，大约每周一个点（启用 Tushare 后 A 股每个交易日一个点）。</li>
       <li>回放用前复权价格（已含分红再投入），不计交易费用和停牌；股票池用的是现在的成分股（会高估历史表现）。</li>
       <li>这是方法演示，不是投资建议。</li></ul>
       <h2>数据来源</h2><p>默认用免费的 <a href="https://github.com/akfamily/akshare" target="_blank" rel="noopener noreferrer">AKShare</a>（中证指数官网成分股、百度股市通估值、新浪行情、东方财富财报、巨潮行业）。图表用 TradingView Lightweight Charts 和手写 SVG。</p>
-      <p><b>数据不是实时的：</b>行情是每天收盘价，估值历史大约每 5 天一个点，年报按公布时间更新。可以每天重跑一次（约 5 分钟），也可以运行 <code>daily --schedule</code> 设成每个工作日 18:30 自动更新。</p>
+      <p><b>数据不是实时的：</b>行情是每天收盘价，估值历史大约每周一个点，年报按公布时间更新。可以每天重跑一次（约 5 分钟），也可以运行 <code>daily --schedule</code> 设成每个工作日 18:30 自动更新。</p>
       <p><b>需要更及时或更稳定的数据，可以自己购买：</b>A 股推荐 <a href="https://tushare.pro" target="_blank" rel="noopener noreferrer">Tushare</a>（几百元一年，项目已内置，A 股估值变成每个交易日一个点），港股、美股等海外市场推荐 <a href="https://open.longbridge.com" target="_blank" rel="noopener noreferrer">Longbridge 长桥</a>（免费注册）。启用 Tushare 时对你的 AI 说「我有 tushare 的 token，帮我启用项目里的 tushare 数据源」。</p></div>`;
   }
 
