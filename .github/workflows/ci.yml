@@ -40,25 +40,27 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v5
-      - name: 双击 install.bat 的等价做法（Windows PowerShell 5.1，读带 BOM 的脚本文件）
+      - name: 双击 install.bat（Windows PowerShell 5.1）
         shell: cmd
         run: |
           set AVR_NO_SERVE=1
-          powershell -NoProfile -ExecutionPolicy Bypass -File install.ps1
+          call install.bat < nul
           if not exist .venv\Scripts\python.exe exit /b 1
       - name: avr.bat 能用
         shell: cmd
         run: |
           call avr.bat check || exit /b 1
           call avr.bat --version || exit /b 1
-      - name: irm | iex 的等价做法（脚本当成字符串执行，开头带 BOM 字符）
+      - name: README 里那行 irm | iex（从 GitHub 下载这次提交的脚本，在空文件夹里运行）
         shell: powershell
         run: |
           $env:AVR_NO_SERVE = '1'
-          $text = [Text.Encoding]::UTF8.GetString([IO.File]::ReadAllBytes("$PWD\install.ps1"))
-          if ($text[0] -ne [char]0xFEFF) { throw 'test setup: BOM missing' }
-          Invoke-Expression $text
-          if ($LASTEXITCODE -ne 0) { throw 'install via iex failed' }
+          $dir = Join-Path $env:RUNNER_TEMP 'irm'
+          New-Item -ItemType Directory -Force $dir | Out-Null
+          Set-Location $dir
+          irm "https://raw.githubusercontent.com/${{ github.repository }}/${{ github.sha }}/install.ps1" | iex
+          if ($LASTEXITCODE -ne 0) { throw 'install via irm | iex failed' }
+          if (-not (Test-Path "$dir\ah-value-reversion\.venv\Scripts\python.exe")) { throw 'venv missing' }
       - name: 在空文件夹里运行、且没有 git（走下载压缩包那条路，下载的是 GitHub 上 main 的代码）
         shell: powershell
         run: |

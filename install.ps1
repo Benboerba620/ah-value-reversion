@@ -1,4 +1,4 @@
-﻿# 一键安装（Windows）。在 PowerShell 里粘贴运行：
+# 一键安装（Windows）。在 PowerShell 里粘贴运行：
 #
 #   irm https://raw.githubusercontent.com/Benboerba620/ah-value-reversion/main/install.ps1 | iex
 #

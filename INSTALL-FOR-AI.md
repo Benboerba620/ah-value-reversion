@@ -23,7 +23,7 @@ macOS / Linux：
 curl -fsSL https://raw.githubusercontent.com/Benboerba620/ah-value-reversion/main/install.sh | bash -s -- --no-serve
 ```
 
-已经把项目下载好了的话，在项目文件夹里运行 `bash install.sh --no-serve`（Windows：先设 `$env:AVR_NO_SERVE = "1"`，再运行 `powershell -ExecutionPolicy Bypass -File install.ps1`）。
+已经把项目下载好了的话，在项目文件夹里运行 `bash install.sh --no-serve`（Windows PowerShell：先设 `$env:AVR_NO_SERVE = "1"`，再运行 `.\install.bat`）。
 
 脚本最后打印「装好了」就是成功。失败时它会用中文说是哪一步、怎么办。常见情况：
 

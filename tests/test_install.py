@@ -20,9 +20,10 @@ def test_command_inside_project_venv(monkeypatch):
     assert avr.command() == want[: -len(" run")]
 
 
-def test_install_ps1_has_bom():
-    # Windows PowerShell 5.1 读没有 BOM 的脚本会按系统编码（中文系统是 GBK）解码，中文提示会变乱码甚至语法错误
-    assert (ROOT / "install.ps1").read_bytes().startswith(b"\xef\xbb\xbf")
+def test_install_ps1_has_no_bom():
+    # irm | iex 会把 BOM 当成第一个命令的一部分而报错（CI 实测）。
+    # 双击 install.bat 时按 UTF-8 读入再执行，所以不需要 BOM 也不会乱码。
+    assert not (ROOT / "install.ps1").read_bytes().startswith(b"\xef\xbb\xbf")
 
 
 def test_shell_scripts_have_unix_line_endings():
