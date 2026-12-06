@@ -1,0 +1,193 @@
+"""估值分位和现金流指标的计算。全部是纯函数，每次只用「截至某一天」能看到的数据。"""
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from typing import Any, Dict, List, Optional
+
+import numpy as np
+import pandas as pd
+
+STALE_DAYS = 30  # 最新估值数据比参考日期早超过这么多天，就当作没有数据
+
+
+@dataclass
+class MetricView:
+    metric: str
+    ok: bool                       # 能不能算出分位
+    note: str = ""                 # 算不出时的原因
+    value: Optional[float] = None  # 当前值
+    date: Optional[pd.Timestamp] = None
+    percentile: Optional[float] = None  # 0~100，当前值在自身历史中的分位
+    median: Optional[float] = None
+    p10: Optional[float] = None
+    p90: Optional[float] = None
+    robust_z: Optional[float] = None    # (当前 − 中位数) ÷ (1.4826 × 中位数绝对偏差)
+    history_years: Optional[float] = None
+
+    def to_dict(self) -> Dict[str, Any]:
+        d = dict(self.__dict__)
+        d["date"] = self.date.strftime("%Y-%m-%d") if self.date is not None else None
+        return d
+
+
+def metric_view(df: pd.DataFrame, metric: str, as_of: pd.Timestamp,
+                lookback_years: float, min_history_years: float) -> MetricView:
+    """某个估值指标在 as_of 这天的分位。只用 as_of 当天及以前的数据。"""
+    if df is None or df.empty:
+        return MetricView(metric, False, "没有估值数据")
+    hist = df[df["date"] <= as_of]
+    if hist.empty:
+        return MetricView(metric, False, "参考日期之前没有估值数据")
+    last = hist.iloc[-1]
+    if (as_of - last["date"]).days > STALE_DAYS:
+        return MetricView(metric, False, f"最新估值停在 {last['date']:%Y-%m-%d}，数据过旧")
+    cur = float(last["value"])
+    if metric == "pe_ttm":
+        if cur <= 0:
+            return MetricView(metric, False, "当前亏损，PE 没有意义", value=cur, date=last["date"])
+        hist = hist[hist["value"] > 0]
+    first_date = hist["date"].iloc[0]
+    years = (as_of - first_date).days / 365.25
+    if years < min_history_years:
+        return MetricView(metric, False, f"历史只有 {years:.1f} 年，不足 {min_history_years} 年",
+                          value=cur, date=last["date"], history_years=round(years, 2))
+    window = hist[hist["date"] > as_of - pd.DateOffset(years=int(lookback_years))]["value"].to_numpy(dtype=float)
+    pct = float((window <= cur).mean() * 100)
+    med = float(np.median(window))
+    mad = float(np.median(np.abs(window - med)))
+    rz = (cur - med) / (1.4826 * mad) if mad > 0 else None
+    return MetricView(metric, True, "", cur, last["date"], round(pct, 2), med,
+                      float(np.percentile(window, 10)), float(np.percentile(window, 90)),
+                      round(rz, 2) if rz is not None else None, round(min(years, lookback_years), 2))
+
+
+def combine(views: List[MetricView], mode: str) -> Optional[float]:
+    """把几个指标的分位合成一个数。
+
+    any 模式取最低的分位（只要有一个指标便宜就算便宜），
+    all 模式取最高的分位（每个指标都要便宜）。
+    这样「合成分位 ≤ 门槛」正好等于 any/all 的含义，卖出时也用同一个数。
+    """
+    pcts = [v.percentile for v in views if v.ok and v.percentile is not None]
+    if not pcts:
+        return None
+    if mode == "all" and len(pcts) < len(views):
+        return None
+    return min(pcts) if mode == "any" else max(pcts)
+
+
+def percentile_path(df: pd.DataFrame, metric: str, lookback_years: float,
+                    min_history_years: float, start: Optional[pd.Timestamp] = None) -> pd.DataFrame:
+    """每个估值观测日当天的分位、中位数、10/90 分位（都只用当天及以前的数据）。
+
+    返回列：date, value, percentile, median, p10, p90（历史不够时为 NaN）。
+    """
+    cols = ["date", "value", "percentile", "median", "p10", "p90"]
+    if df is None or df.empty:
+        return pd.DataFrame(columns=cols)
+    d = df.sort_values("date").reset_index(drop=True)
+    if metric == "pe_ttm":
+        d = d[d["value"] > 0].reset_index(drop=True)
+    dates = d["date"].to_numpy()
+    vals = d["value"].to_numpy(dtype=float)
+    if len(d) == 0:
+        return pd.DataFrame(columns=cols)
+    first = d["date"].iloc[0]
+    out = []
+    lb = pd.DateOffset(years=int(lookback_years))
+    for i in range(len(d)):
+        t = d["date"].iloc[i]
+        if start is not None and t < start:
+            continue
+        row = {"date": t, "value": vals[i], "percentile": np.nan, "median": np.nan, "p10": np.nan, "p90": np.nan}
+        if (t - first).days / 365.25 >= min_history_years:
+            lo = np.searchsorted(dates, np.datetime64(t - lb), side="right")
+            w = vals[lo:i + 1]
+            row.update(percentile=float((w <= vals[i]).mean() * 100), median=float(np.median(w)),
+                       p10=float(np.percentile(w, 10)), p90=float(np.percentile(w, 90)))
+        out.append(row)
+    return pd.DataFrame(out, columns=cols)
+
+
+# ---------------- 现金流 ----------------
+
+@dataclass
+class CashView:
+    ok: bool
+    passed: Optional[bool] = None
+    note: str = ""
+    checks: List[Dict[str, Any]] = field(default_factory=list)
+    years: List[Dict[str, Any]] = field(default_factory=list)
+    fcf_to_profit: Optional[float] = None
+    net_debt_to_ocf: Optional[float] = None
+    latest_year: Optional[int] = None
+
+    def to_dict(self) -> Dict[str, Any]:
+        return dict(self.__dict__)
+
+
+def available_financials(fin: pd.DataFrame, as_of: pd.Timestamp, lag_days: int) -> pd.DataFrame:
+    """as_of 这天已经公布的年报。没有公告日的，按财年末 + lag_days 估。"""
+    if fin is None or fin.empty:
+        return pd.DataFrame(columns=fin.columns if fin is not None else [])
+    year_end = pd.to_datetime(fin["fiscal_year"].astype(str) + "-12-31")
+    avail = fin["available_date"].where(fin["available_date"].notna(), year_end + pd.Timedelta(days=lag_days))
+    return fin[avail <= as_of].sort_values("fiscal_year")
+
+
+def _num(x: Any) -> Optional[float]:
+    try:
+        f = float(x)
+    except (TypeError, ValueError):
+        return None
+    return None if np.isnan(f) else f
+
+
+def cash_view(fin: pd.DataFrame, params: Dict[str, Any], as_of: pd.Timestamp, lag_days: int) -> CashView:
+    """按 rules.yaml 的 cashflow 规则判断现金流质量。"""
+    n = int(params["years"])
+    avail = available_financials(fin, as_of, lag_days)
+    avail = avail[avail["ocf"].notna() & avail["net_profit"].notna()]
+    if len(avail) < n:
+        return CashView(False, None, f"能用的年报只有 {len(avail)} 年，规则要求 {n} 年")
+    last = avail.tail(n)
+    latest_year = int(last["fiscal_year"].iloc[-1])
+    if as_of.year - latest_year > 2:
+        return CashView(False, None, f"最新年报是 {latest_year} 年，太旧")
+    if last["capex"].isna().any():
+        return CashView(False, None, "资本开支数据缺失，算不出自由现金流")
+    ocf = last["ocf"].astype(float).to_numpy()
+    capex = last["capex"].astype(float).abs().to_numpy()
+    np_ = last["net_profit"].astype(float).to_numpy()
+    fcf = ocf - capex
+    years = [{"fiscal_year": int(y), "ocf": float(o), "capex": float(c), "fcf": float(f), "net_profit": float(p)}
+             for y, o, c, f, p in zip(last["fiscal_year"], ocf, capex, fcf, np_)]
+    ocf_pos = int((ocf > 0).sum())
+    fcf_pos = int((fcf > 0).sum())
+    profit_sum = float(np_.sum())
+    ratio = float(fcf.sum() / profit_sum) if profit_sum > 0 else None
+    debt = _num(last["debt"].iloc[-1]) or 0.0
+    cash = _num(last["cash"].iloc[-1]) or 0.0
+    net_debt = debt - cash
+    latest_ocf = float(ocf[-1])
+    if net_debt <= 0:
+        nd_ratio: Optional[float] = 0.0
+        nd_text = "净现金"
+    elif latest_ocf > 0:
+        nd_ratio = net_debt / latest_ocf
+        nd_text = f"{nd_ratio:.2f} 倍"
+    else:
+        nd_ratio = None
+        nd_text = "有净负债且最近一年经营现金流为负"
+    checks = [
+        {"item": "经营现金流为正的年数", "value": f"{ocf_pos}/{n}",
+         "threshold": f"≥ {params['ocf_positive_min_years']}", "ok": ocf_pos >= params["ocf_positive_min_years"]},
+        {"item": "自由现金流为正的年数", "value": f"{fcf_pos}/{n}",
+         "threshold": f"≥ {params['fcf_positive_min_years']}", "ok": fcf_pos >= params["fcf_positive_min_years"]},
+        {"item": "累计自由现金流 ÷ 累计净利润", "value": f"{ratio:.2f}" if ratio is not None else "累计净利润 ≤ 0",
+         "threshold": f"≥ {params['fcf_to_profit_min']}", "ok": ratio is not None and ratio >= params["fcf_to_profit_min"]},
+        {"item": "净负债 ÷ 经营现金流", "value": nd_text,
+         "threshold": f"≤ {params['net_debt_to_ocf_max']}", "ok": nd_ratio is not None and nd_ratio <= params["net_debt_to_ocf_max"]},
+    ]
+    passed = all(c["ok"] for c in checks)
+    return CashView(True, passed, "", checks, years, ratio, nd_ratio, latest_year)

@@ -1,0 +1,160 @@
+"""命令行入口：python -m avr <命令>
+
+  demo     用虚构数据生成一份演示结果（不联网，几秒钟）
+  run      用真实数据跑一遍筛选和回放（第一次约 10~15 分钟，之后有缓存会快很多）
+  serve    打开看板网页（默认 http://127.0.0.1:8765）
+  check    检查配置、原因卡和数据源有没有写错
+  probe    看某只股票能取到哪些数据，用来测试新数据源，例如 python -m avr probe 600519
+"""
+from __future__ import annotations
+
+import argparse
+import copy
+import sys
+import webbrowser
+
+from . import __version__
+
+
+def _load_cfg():
+    from .config import ConfigError, load
+
+    try:
+        return load()
+    except ConfigError as exc:
+        print(str(exc), file=sys.stderr)
+        sys.exit(2)
+
+
+def demo_config(cfg):
+    from .config import Config
+
+    settings = copy.deepcopy(cfg.settings)
+    settings["sources"] = ["demo"]
+    settings["universe"] = [{"type": "index", "code": "DEMO"}]
+    return Config(rules=copy.deepcopy(cfg.rules), settings=settings, root=cfg.root, config_dir=cfg.config_dir)
+
+
+def cmd_demo(args) -> int:
+    from .pipeline import run
+    from .sources import SourceChain
+    from .sources.demo_source import END
+
+    cfg = demo_config(_load_cfg())
+    run(cfg, chain=SourceChain(["demo"]), as_of=END, out_dir=cfg.data_dir / "demo_out",
+        reasons_dir=cfg.root / "demo" / "reasons", mode="demo")
+    print("演示结果已生成。打开看板：python -m avr serve --demo")
+    return 0
+
+
+def cmd_run(args) -> int:
+    from .pipeline import run
+
+    cfg = _load_cfg()
+    try:
+        run(cfg, symbols=args.symbols or None, limit=args.limit)
+    except RuntimeError as exc:
+        print(f"没跑成：{exc}", file=sys.stderr)
+        return 1
+    print("完成。打开看板：python -m avr serve")
+    return 0
+
+
+def cmd_serve(args) -> int:
+    from .server import serve
+
+    cfg = _load_cfg()
+    host = args.host or cfg.settings["server"]["host"]
+    port = args.port or cfg.settings["server"]["port"]
+    url = f"http://{host}:{port}/"
+    if args.open:
+        webbrowser.open(url)
+    serve(cfg, host, port, demo=args.demo)
+    return 0
+
+
+def cmd_check(args) -> int:
+    from .reasons import load_cards
+    from .rules import available_rules
+    from .sources import available_sources
+
+    cfg = _load_cfg()
+    print("配置：没有问题")
+    print(f"  规则步骤：{' → '.join(cfg.rules['pipeline'])}（已有规则：{', '.join(available_rules())}）")
+    print(f"  数据源顺序：{' → '.join(cfg.settings['sources'])}（已有数据源：{', '.join(available_sources())}）")
+    cards, problems = load_cards(cfg.root / "reasons")
+    print(f"原因卡：{len(cards)} 张格式正确" + (f"，{len(problems)} 处问题：" if problems else ""))
+    for p in problems:
+        print(f"  - {p}")
+    try:
+        import akshare  # noqa: F401
+    except ImportError:
+        if "akshare" in cfg.settings["sources"]:
+            print("提醒：没有安装 akshare，真实数据跑不了。运行 pip install -r requirements.txt")
+    return 1 if problems else 0
+
+
+def cmd_probe(args) -> int:
+    from .sources import Cache, SourceChain
+    from .symbols import normalize
+
+    cfg = _load_cfg()
+    sym = normalize(args.symbol).symbol
+    chain = SourceChain(cfg.settings["sources"], None if args.no_cache else Cache(cfg.data_dir / "cache", cfg.settings["cache_hours"]))
+    print(f"{sym}，数据源顺序：{' → '.join(cfg.settings['sources'])}")
+    jobs = [("profile", (sym,)), ("valuation", (sym, "pb")), ("valuation", (sym, "pe_ttm")),
+            ("price", (sym,)), ("financials", (sym,))]
+    bad = 0
+    for cap, a in jobs:
+        label = cap + (f"({a[1]})" if len(a) > 1 else "")
+        before = dict(chain.used)
+        try:
+            data = chain.get(cap, *a)
+        except Exception as exc:
+            bad += 1
+            print(f"  ✗ {label}: {exc}")
+            continue
+        src = next((k for k, v in chain.used.items() if v != before.get(k, 0)), "?")
+        if cap == "profile":
+            print(f"  ✓ {label} [{src}]: {data}")
+        elif cap == "financials":
+            print(f"  ✓ {label} [{src}]: {len(data)} 个财年，{int(data['fiscal_year'].min())}~{int(data['fiscal_year'].max())}")
+            print(data.tail(3).to_string(index=False))
+        else:
+            print(f"  ✓ {label} [{src}]: {len(data)} 行，{data['date'].iloc[0]:%Y-%m-%d} ~ {data['date'].iloc[-1]:%Y-%m-%d}，最新 {data.iloc[-1, 1]:.4g}")
+    return 1 if bad else 0
+
+
+def main(argv=None) -> int:
+    # Windows 旧控制台默认不是 UTF-8，打印中文出错时用替代字符，不让程序崩
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.reconfigure(errors="replace")  # type: ignore[attr-defined]
+        except (AttributeError, ValueError):
+            pass
+    parser = argparse.ArgumentParser(prog="python -m avr", description="A/H 股价值回归看板")
+    parser.add_argument("--version", action="version", version=__version__)
+    sub = parser.add_subparsers(dest="cmd")
+    sub.add_parser("demo", help="用虚构数据生成演示结果")
+    p = sub.add_parser("run", help="用真实数据跑筛选和回放")
+    p.add_argument("--limit", type=int, help="只跑股票池前 N 只（试跑用）")
+    p.add_argument("--symbols", nargs="*", help="只跑这几只，例如 --symbols 600519 00700")
+    p = sub.add_parser("serve", help="打开看板网页")
+    p.add_argument("--demo", action="store_true", help="看演示结果")
+    p.add_argument("--host")
+    p.add_argument("--port", type=int)
+    p.add_argument("--open", action="store_true", help="自动打开浏览器")
+    sub.add_parser("check", help="检查配置和原因卡")
+    p = sub.add_parser("probe", help="看某只股票能取到哪些数据")
+    p.add_argument("symbol")
+    p.add_argument("--no-cache", action="store_true", help="不用缓存，直接问数据源")
+    args = parser.parse_args(argv)
+    handlers = {"demo": cmd_demo, "run": cmd_run, "serve": cmd_serve, "check": cmd_check, "probe": cmd_probe}
+    if args.cmd not in handlers:
+        parser.print_help()
+        return 0
+    return handlers[args.cmd](args)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

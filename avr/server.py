@@ -1,0 +1,146 @@
+"""看板网页服务（只用 Python 自带的库）。只读：网页上看结果，不能在网页上改数据。
+
+接口：
+  GET /api/run              最近一次结果（总览、漏斗、股票列表）
+  GET /api/stock/<代码>      单只股票详情（估值走廊、网格回放、监控、原因卡）
+  GET /api/rules            当前规则文件原文
+"""
+from __future__ import annotations
+
+import json
+import mimetypes
+import sys
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from typing import Any, Optional, Tuple
+from urllib.parse import unquote, urlparse
+
+from .config import Config
+from .symbols import normalize
+
+WEB_DIR = Path(__file__).resolve().parent.parent / "web"
+
+
+def result_dir(cfg: Config, demo: bool) -> Tuple[Path, str]:
+    """看哪份结果：要求演示或还没跑过真实数据时，用演示结果（没有就当场生成）。"""
+    live = cfg.data_dir / "out"
+    if not demo and (live / "run.json").exists():
+        return live, "live"
+    demo_dir = cfg.data_dir / "demo_out"
+    if not (demo_dir / "run.json").exists():
+        from .__main__ import demo_config
+        from .pipeline import run
+        from .sources import SourceChain
+        from .sources.demo_source import END
+
+        dcfg = demo_config(cfg)
+        run(dcfg, chain=SourceChain(["demo"]), as_of=END, out_dir=demo_dir,
+            reasons_dir=cfg.root / "demo" / "reasons", mode="demo")
+    return demo_dir, "demo"
+
+
+def make_handler(cfg: Config, data_dir: Path, mode: str):
+    class Handler(BaseHTTPRequestHandler):
+        server_version = "avr"
+
+        def log_message(self, fmt: str, *args: Any) -> None:  # 安静一点：只记错误
+            if args and str(args[1] if len(args) > 1 else "").startswith(("4", "5")):
+                sys.stderr.write("%s - %s\n" % (self.address_string(), fmt % args))
+
+        def _send(self, code: int, body: bytes, ctype: str) -> None:
+            self.send_response(code)
+            self.send_header("Content-Type", ctype)
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "no-cache")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.end_headers()
+            if self.command != "HEAD":
+                self.wfile.write(body)
+
+        def _json(self, code: int, obj: Any) -> None:
+            self._send(code, json.dumps(obj, ensure_ascii=False).encode("utf-8"), "application/json; charset=utf-8")
+
+        def _file(self, path: Path, ctype: Optional[str] = None) -> None:
+            if not path.is_file():
+                self._json(404, {"error": "找不到"})
+                return
+            ctype = ctype or (mimetypes.guess_type(str(path))[0] or "application/octet-stream")
+            if ctype.startswith("text/") or ctype in ("application/javascript", "application/json"):
+                ctype += "; charset=utf-8"
+            self._send(200, path.read_bytes(), ctype)
+
+        def do_HEAD(self) -> None:
+            self.do_GET()
+
+        def do_GET(self) -> None:
+            try:
+                self._route()
+            except Exception as exc:  # 出错时回一个说明，不让连接直接断掉
+                sys.stderr.write(f"处理 {self.path} 出错：{type(exc).__name__}: {exc}\n")
+                try:
+                    self._json(500, {"error": f"服务器出错：{type(exc).__name__}"})
+                except Exception:
+                    pass
+
+        def _route(self) -> None:
+            path = unquote(urlparse(self.path).path)
+            if path == "/api/run":
+                f = data_dir / "run.json"
+                if not f.exists():
+                    self._json(404, {"error": "还没有结果，先运行 python -m avr run 或 python -m avr demo"})
+                    return
+                data = json.loads(f.read_text(encoding="utf-8"))
+                data["serving_mode"] = mode
+                self._json(200, data)
+                return
+            if path.startswith("/api/stock/"):
+                raw = path[len("/api/stock/"):]
+                try:
+                    sym = normalize(raw).symbol
+                except ValueError:
+                    self._json(400, {"error": "代码格式不对"})
+                    return
+                self._file(data_dir / "stocks" / f"{sym}.json", "application/json")
+                return
+            if path == "/api/rules":
+                self._json(200, {"text": (cfg.config_dir / "rules.yaml").read_text(encoding="utf-8"),
+                                 "settings": (cfg.config_dir / "settings.yaml").read_text(encoding="utf-8")})
+                return
+            if path in ("/", "/index.html"):
+                self._file(WEB_DIR / "index.html", "text/html")
+                return
+            # 静态文件：只允许 web/ 目录里的
+            target = (WEB_DIR / path.lstrip("/")).resolve()
+            try:
+                target.relative_to(WEB_DIR.resolve())
+            except ValueError:
+                self._json(404, {"error": "找不到"})
+                return
+            self._file(target)
+
+    return Handler
+
+
+def make_server(cfg: Config, host: str, port: int, demo: bool = False) -> ThreadingHTTPServer:
+    data_dir, mode = result_dir(cfg, demo)
+    httpd = ThreadingHTTPServer((host, port), make_handler(cfg, data_dir, mode))
+    httpd.avr_data_dir, httpd.avr_mode = data_dir, mode  # type: ignore[attr-defined]
+    return httpd
+
+
+def serve(cfg: Config, host: str, port: int, demo: bool = False) -> None:
+    try:
+        httpd = make_server(cfg, host, port, demo)
+    except OSError as exc:
+        print(f"端口 {port} 打不开（{exc}）。换一个：python -m avr serve --port 8766", file=sys.stderr)
+        sys.exit(1)
+    data_dir, mode = httpd.avr_data_dir, httpd.avr_mode  # type: ignore[attr-defined]
+    label = "演示数据（虚构）" if mode == "demo" else "真实数据"
+    print(f"看板已启动：http://{host}:{port}/   正在显示：{label}（{data_dir}）")
+    print("按 Ctrl+C 停止")
+    try:
+        httpd.serve_forever()
+    except KeyboardInterrupt:
+        print("\n已停止")
+    finally:
+        httpd.server_close()

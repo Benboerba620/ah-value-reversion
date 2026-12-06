@@ -1,0 +1,243 @@
+"""AKShare 数据源（免费、不用注册）。https://github.com/akfamily/akshare
+
+用到的接口（2026-12 实测可用）：
+  股票池       中证指数官网成分股      index_stock_cons_csindex
+  估值历史     百度股市通（约 10 年）   stock_zh_valuation_baidu / stock_hk_valuation_baidu
+  日线行情     新浪（前复权）          stock_zh_a_daily / stock_hk_daily
+  A 股年报     东方财富               stock_cash_flow_sheet_by_yearly_em 等三张表
+  港股年报     东方财富               stock_financial_hk_report_em
+  行业         A 股巨潮（中证行业分类）、港股东方财富公司资料
+
+AKShare 接口偶尔改名或改列名。哪个接口坏了，只要改本文件里对应的那个函数；
+下面的 parse_* 函数只做格式转换，单元测试用 tests/fixtures/ 里的真实样本检查它们。
+"""
+from __future__ import annotations
+
+import os
+import time
+from datetime import date, timedelta
+from typing import Any, Callable, Dict
+
+import pandas as pd
+
+from ..symbols import normalize
+from .base import DataSource, NoData
+
+VALUATION_INDICATOR = {"pb": "市净率", "pe_ttm": "市盈率(TTM)"}
+ORG_TYPE_MAP = {"通用": "general", "银行": "bank", "保险": "insurance", "证券": "securities"}
+
+
+def _ak():
+    # AKShare 用 tqdm 打印进度条；多线程下会刷屏，统一关掉（tqdm 4.66+ 认这个环境变量）
+    os.environ.setdefault("TQDM_DISABLE", "1")
+    try:
+        import akshare as ak  # 延迟导入：没装 akshare 也能跑演示模式
+    except ImportError as exc:
+        raise NoData("没有安装 akshare，请运行 pip install -r requirements.txt") from exc
+    return ak
+
+
+def _call(fn: Callable[..., Any], *args: Any, retries: int = 2, **kwargs: Any) -> Any:
+    """调一次接口，失败重试。"""
+    last: Exception = NoData("未知错误")
+    for attempt in range(retries + 1):
+        try:
+            return fn(*args, **kwargs)
+        except Exception as exc:  # 网络抖动、对方限流
+            last = exc
+            if attempt < retries:
+                time.sleep(1.5 * (attempt + 1))
+    raise last
+
+
+# ---------------- 格式转换（纯函数，可单测） ----------------
+
+def parse_csindex(df: pd.DataFrame) -> pd.DataFrame:
+    rows = []
+    for code, name, exch in zip(df["成分券代码"], df["成分券名称"], df["交易所"]):
+        code = str(code).strip()
+        exch = str(exch)
+        try:
+            if "香港" in exch:
+                sym = normalize(code.replace(".HK", "") + ".HK").symbol
+            elif "上海" in exch:
+                sym = normalize(f"{code.zfill(6)}.SH").symbol
+            elif "深圳" in exch:
+                sym = normalize(f"{code.zfill(6)}.SZ").symbol
+            elif "北京" in exch:
+                sym = normalize(f"{code.zfill(6)}.BJ").symbol
+            else:
+                continue  # 美股等其他交易所不在本项目范围
+        except ValueError:
+            continue
+        rows.append({"symbol": sym, "name": str(name)})
+    return pd.DataFrame(rows, columns=["symbol", "name"])
+
+
+def parse_baidu(df: pd.DataFrame) -> pd.DataFrame:
+    out = pd.DataFrame({"date": pd.to_datetime(df["date"], errors="coerce"),
+                        "value": pd.to_numeric(df["value"], errors="coerce")})
+    return out.dropna()
+
+
+def parse_daily(df: pd.DataFrame) -> pd.DataFrame:
+    return pd.DataFrame({
+        "date": pd.to_datetime(df["date"], errors="coerce"),
+        "open": pd.to_numeric(df["open"], errors="coerce"),
+        "high": pd.to_numeric(df["high"], errors="coerce"),
+        "low": pd.to_numeric(df["low"], errors="coerce"),
+        "close": pd.to_numeric(df["close"], errors="coerce"),
+    })
+
+
+def _col(df: pd.DataFrame, name: str) -> pd.Series:
+    if name in df.columns:
+        return pd.to_numeric(df[name], errors="coerce")
+    return pd.Series([float("nan")] * len(df), index=df.index)
+
+
+def _by_year(df: pd.DataFrame) -> pd.DataFrame:
+    df = df.copy()
+    df["fiscal_year"] = pd.to_datetime(df["REPORT_DATE"], errors="coerce").dt.year
+    df = df.dropna(subset=["fiscal_year"])
+    df["fiscal_year"] = df["fiscal_year"].astype(int)
+    return df.drop_duplicates("fiscal_year", keep="first").set_index("fiscal_year")
+
+
+def parse_a_statements(cash: pd.DataFrame, profit: pd.DataFrame, balance: pd.DataFrame) -> pd.DataFrame:
+    """A 股三张年报表 -> 数据约定的 financials 格式。"""
+    c, p, b = _by_year(cash), _by_year(profit), _by_year(balance)
+    years = sorted(set(c.index) | set(p.index) | set(b.index))
+    out = pd.DataFrame(index=years)
+    out.index.name = "fiscal_year"
+    out["ocf"] = _col(c, "NETCASH_OPERATE").reindex(years)
+    out["capex"] = _col(c, "CONSTRUCT_LONG_ASSET").abs().reindex(years)
+    out["net_profit"] = _col(p, "PARENT_NETPROFIT").reindex(years)
+    debt_cols = ["SHORT_LOAN", "LONG_LOAN", "BOND_PAYABLE", "NONCURRENT_LIAB_1YEAR"]
+    debt = pd.concat([_col(b, k) for k in debt_cols], axis=1).sum(axis=1, min_count=1) if len(b) else pd.Series(dtype=float)
+    out["debt"] = debt.reindex(years)
+    out["cash"] = _col(b, "MONETARYFUNDS").reindex(years)
+    notices = []
+    for t in (c, p, b):
+        if "NOTICE_DATE" in t.columns:
+            notices.append(pd.to_datetime(t["NOTICE_DATE"], errors="coerce").reindex(years))
+    out["available_date"] = pd.concat(notices, axis=1).max(axis=1) if notices else pd.NaT
+    org = None
+    for t in (c, p, b):
+        if "ORG_TYPE" in t.columns and len(t):
+            org = t["ORG_TYPE"].reindex(years)
+            break
+    out["statement_type"] = [ORG_TYPE_MAP.get(str(v), "unknown") for v in org] if org is not None else "unknown"
+    return out.reset_index()
+
+
+def _hk_items(df: pd.DataFrame) -> pd.DataFrame:
+    if df is None or df.empty:
+        return pd.DataFrame()
+    d = df.copy()
+    d["fiscal_year"] = pd.to_datetime(d["REPORT_DATE"], errors="coerce").dt.year
+    d = d.dropna(subset=["fiscal_year"])
+    d["fiscal_year"] = d["fiscal_year"].astype(int)
+    d["AMOUNT"] = pd.to_numeric(d["AMOUNT"], errors="coerce")
+    return d.pivot_table(index="fiscal_year", columns="STD_ITEM_NAME", values="AMOUNT", aggfunc="first")
+
+
+def _sum_items(table: pd.DataFrame, names: list, years: list, absolute: bool = False) -> pd.Series:
+    cols = [table[n] for n in names if n in table.columns]
+    if not cols:
+        return pd.Series([float("nan")] * len(years), index=years)
+    s = pd.concat(cols, axis=1)
+    if absolute:
+        s = s.abs()
+    return s.sum(axis=1, min_count=1).reindex(years)
+
+
+def parse_hk_statements(cash: pd.DataFrame, profit: pd.DataFrame, balance: pd.DataFrame) -> pd.DataFrame:
+    """港股三张年报表（东方财富长表格式）-> financials 格式。港股没有公告日，available_date 留空。"""
+    c, p, b = _hk_items(cash), _hk_items(profit), _hk_items(balance)
+    years = sorted(set(c.index) | set(p.index) | set(b.index))
+    out = pd.DataFrame(index=years)
+    out.index.name = "fiscal_year"
+    out["ocf"] = _sum_items(c, ["经营业务现金净额"], years)
+    out["capex"] = _sum_items(c, ["购建固定资产", "购建无形资产及其他资产"], years, absolute=True)
+    out["net_profit"] = _sum_items(p, ["股东应占溢利"], years)
+    out["debt"] = _sum_items(b, ["短期贷款", "长期贷款"], years)
+    out["cash"] = _sum_items(b, ["现金及等价物", "短期存款"], years)
+    out["available_date"] = pd.NaT
+    out["statement_type"] = "unknown"
+    return out.reset_index()
+
+
+def parse_cninfo_industry(df: pd.DataFrame) -> str:
+    """巨潮行业变更表 -> 一串行业名。优先用最新的中证行业分类。"""
+    if df is None or df.empty:
+        return ""
+    d = df.copy()
+    d["变更日期"] = pd.to_datetime(d.get("变更日期"), errors="coerce")
+    pref = d[d["分类标准"].astype(str).str.startswith("中证行业分类标准") & ~d["分类标准"].astype(str).str.contains("旧")]
+    pick = (pref if len(pref) else d).sort_values("变更日期").iloc[-1]
+    parts = [pick.get(k) for k in ("行业门类", "行业次类", "行业大类", "行业中类")]
+    seen = []
+    for x in parts:
+        if isinstance(x, str) and x and x not in seen:
+            seen.append(x)
+    return "/".join(seen)
+
+
+# ---------------- 数据源 ----------------
+
+class Source(DataSource):
+    name = "akshare"
+
+    def universe(self, index_code: str) -> pd.DataFrame:
+        ak = _ak()
+        return parse_csindex(_call(ak.index_stock_cons_csindex, symbol=str(index_code)))
+
+    def valuation(self, symbol: str, metric: str) -> pd.DataFrame:
+        ak = _ak()
+        sec = normalize(symbol)
+        ind = VALUATION_INDICATOR.get(metric)
+        if ind is None:
+            raise NoData(f"不支持的估值指标 {metric}")
+        fn = ak.stock_hk_valuation_baidu if sec.market == "HK" else ak.stock_zh_valuation_baidu
+        return parse_baidu(_call(fn, symbol=sec.code, indicator=ind, period="近十年"))
+
+    def price(self, symbol: str) -> pd.DataFrame:
+        ak = _ak()
+        sec = normalize(symbol)
+        if sec.market == "HK":
+            df = _call(ak.stock_hk_daily, symbol=sec.code, adjust="qfq")
+        else:
+            start = (date.today() - timedelta(days=365 * 11)).strftime("%Y%m%d")
+            end = date.today().strftime("%Y%m%d")
+            df = _call(ak.stock_zh_a_daily, symbol=f"{sec.exchange.lower()}{sec.code}",
+                       start_date=start, end_date=end, adjust="qfq")
+        return parse_daily(df)
+
+    def financials(self, symbol: str) -> pd.DataFrame:
+        ak = _ak()
+        sec = normalize(symbol)
+        if sec.market == "HK":
+            tables = [_call(ak.stock_financial_hk_report_em, stock=sec.code, symbol=s, indicator="年度")
+                      for s in ("现金流量表", "利润表", "资产负债表")]
+            return parse_hk_statements(*tables)
+        em = f"{sec.exchange}{sec.code}"
+        cash = _call(ak.stock_cash_flow_sheet_by_yearly_em, symbol=em)
+        profit = _call(ak.stock_profit_sheet_by_yearly_em, symbol=em)
+        balance = _call(ak.stock_balance_sheet_by_yearly_em, symbol=em)
+        return parse_a_statements(cash, profit, balance)
+
+    def profile(self, symbol: str) -> Dict[str, Any]:
+        ak = _ak()
+        sec = normalize(symbol)
+        if sec.market == "HK":
+            df = _call(ak.stock_hk_company_profile_em, symbol=sec.code)
+            if df is None or df.empty:
+                raise NoData("没有公司资料")
+            row = df.iloc[0]
+            return {"name": str(row.get("公司名称", "")), "industry": str(row.get("所属行业", "") or "")}
+        df = _call(ak.stock_industry_change_cninfo, symbol=sec.code,
+                   start_date="19900101", end_date=date.today().strftime("%Y%m%d"))
+        industry = parse_cninfo_industry(df)
+        name = str(df["新证券简称"].iloc[-1]) if df is not None and len(df) and "新证券简称" in df.columns else ""
+        return {"name": name, "industry": industry}

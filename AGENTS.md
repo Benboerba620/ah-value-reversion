@@ -1,0 +1,79 @@
+# 给 AI 代理的说明（Claude Code / Codex / Cursor 等通用）
+
+这是一个 A 股和港股「价值回归」策略的演示看板。用户多半不写代码，会用大白话让你改规则、加数据源、查原因。按下面做。
+
+## 先知道这几件事
+
+- 运行环境：Python 3.9+，在仓库根目录执行命令。依赖：`pip install -r requirements.txt`。
+- 入口只有一个：`python -m avr <命令>`。
+  - `demo` 用虚构数据生成演示结果（不联网）
+  - `run` 用真实数据跑（`--limit 20` 只跑前 20 只试一下，`--symbols 600519 00700` 只跑指定股票）
+  - `serve` 打开看板（`--demo` 看演示，`--open` 自动开浏览器）
+  - `check` 检查配置和原因卡
+  - `probe <代码>` 看某只股票从各数据源取到了什么
+- 改完任何东西都跑：`python -m avr check` 和 `python -m pytest -q`。两个都通过才算改完。
+- 一个数只写在一个地方：所有门槛都在 `config/rules.yaml`，数据和运行设置在 `config/settings.yaml`。不要在代码里另写一个门槛数字。
+
+## 用户要改规则
+
+例：「把估值门槛改成 20% 分位」「现金流只要求 3 年为正」「网格每跌 10% 加一格」。
+
+1. 改 `config/rules.yaml` 里对应的那一项。每一项上方都有中文注释说明含义。
+2. 跑 `python -m avr check`。写错了它会说哪一行、哪里不对。
+3. 跑 `python -m avr run`（有缓存，通常几十秒），告诉用户漏斗里每一步的数量变成了多少。
+
+`avr/config.py` 的 `RULES_SCHEMA` 只规定每一项的类型和取值范围，不放具体数值。新增一项参数时，要同时在 YAML 里加这一项、在 `RULES_SCHEMA` 里加它的类型。
+
+## 用户要加一条新的筛选规则
+
+例：「再加一步：股息率要大于 3%」。
+
+1. 复制 `avr/rules/TEMPLATE.py` 为 `avr/rules/<名字>.py`，按文件里的说明写 `evaluate(ctx, symbol)`。
+2. 需要参数就在 `config/rules.yaml` 顶层加一段同名参数，规则里用 `ctx.params("<名字>")` 读取。
+3. 把 `<名字>` 加进 `config/rules.yaml` 的 `pipeline`，放在想要的位置。
+4. 在 `tests/` 里加一个测试，至少覆盖「过」「没过」「数据缺失」三种情况。
+5. 跑 `check`、`pytest`、`run --limit 20`。
+
+规则拿数据只用 `ctx.fetch(...)`，不要在规则里直接调接口：这样数据会走缓存和数据源切换。
+
+## 用户要加一个数据源
+
+例：「我有 tushare 的 token」「我有一份自己整理的估值 Excel」。
+
+- **有现成文件（Excel/CSV）**：不用写代码。存成 CSV 放进 `data/custom/`，文件名和列名见 `avr/sources/csv_source.py` 开头。`csv` 已经排在 `settings.yaml` 的 `sources` 第一位，放进去就会优先用。
+- **有接口**：复制 `avr/sources/TEMPLATE.py` 为 `avr/sources/<名字>_source.py`，只实现能提供的方法，返回格式按 `avr/sources/base.py` 开头的「数据约定」。把 `<名字>` 加进 `settings.yaml` 的 `sources`。密钥从环境变量读，不写进代码和配置文件。
+- 写完用 `python -m avr probe 600519 --no-cache` 看每项数据是谁给的、对不对；再给格式转换函数写一个测试（参考 `tests/test_sources.py` 里 AKShare 的写法：用 `tests/fixtures/` 里的真实样本）。
+
+## 用户要你查「为什么便宜」（原因卡）
+
+1. 打开 `reasons/_queue.md`，那里是名单和做法。
+2. 每只股票上网查最近一年的公告、财报、新闻。判断原因是暂时性（`temporary`）、结构性（`structural`）还是看不清（`unclear`）。
+3. 按 `avr/reasons.py` 开头的格式写 `reasons/<代码>.md`，例如 `reasons/600519.SH.md`。
+4. 硬性要求：
+   - 每条依据都要有标题、真实可打开的链接、发布日期。找不到出处的说法不写。
+   - 不编造数字、日期、链接。拿不准就写 `unclear`，并写清还缺什么信息。
+   - 正文写三件事：市场在担心什么；为什么判断是暂时性或结构性；什么情况说明判断错了。
+5. 写完跑 `python -m avr check`，再跑 `python -m avr run` 让看板更新。
+
+## 目录
+
+```
+config/rules.yaml       所有门槛（用户最常改的文件）
+config/settings.yaml    股票池、数据源顺序、缓存、端口
+avr/pipeline.py         完整流程：股票池 → 逐步筛选 → 回放 → 写结果
+avr/rules/              每个筛选步骤一个文件
+avr/analytics.py        估值分位、现金流指标的计算
+avr/strategy.py         网格回放和「如果今天开始」的计划
+avr/sources/            数据源（akshare / csv / demo / TEMPLATE）
+avr/reasons.py          原因卡的格式和检查
+avr/server.py, web/     看板网页（只读）
+reasons/                真实数据的原因卡；demo/reasons/ 是演示用的虚构卡
+data/                   缓存和结果（不进 git，删掉会重新生成）
+tests/                  测试；tests/fixtures/ 是真实接口返回的小样本
+```
+
+## 不要做的事
+
+- 不要为了让测试通过去改测试的预期值，除非用户确认规则本来就变了。
+- 不要把 `data/` 下的缓存或结果提交进 git。
+- 回放里的每一天只能用当天以前的数据（估值、年报都一样）。改回放代码时保持这一点，`tests/test_analytics.py` 和 `tests/test_strategy.py` 里有对应的检查。

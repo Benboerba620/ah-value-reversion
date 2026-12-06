@@ -1,0 +1,136 @@
+import pandas as pd
+import pytest
+
+from avr.sources import Cache, FetchError, SourceChain, available_sources, load_source
+from avr.sources import akshare_source as aks
+from avr.sources.base import DataSource, NoData
+from conftest import FIX
+
+
+class Broken(DataSource):
+    name = "broken"
+
+    def valuation(self, symbol, metric):
+        raise ConnectionError("网络断了")
+
+
+class Empty(DataSource):
+    name = "empty"
+
+    def valuation(self, symbol, metric):
+        return pd.DataFrame(columns=["date", "value"])
+
+
+class Good(DataSource):
+    name = "good"
+    calls = 0
+
+    def valuation(self, symbol, metric):
+        Good.calls += 1
+        return pd.DataFrame({"date": ["2024-01-02", "2024-01-01"], "value": ["1.5", "1.4"]})
+
+
+class WrongShape(DataSource):
+    name = "wrong"
+
+    def valuation(self, symbol, metric):
+        return pd.DataFrame({"day": ["2024-01-01"], "v": [1]})
+
+
+def test_fallback_order_and_cleaning():
+    chain = SourceChain([], sources=[Broken(), Empty(), WrongShape(), Good()])
+    df = chain.get("valuation", "600000.SH", "pb")
+    assert list(df["value"]) == [1.4, 1.5]          # 排序、转数字
+    assert chain.used == {"good": 1}
+
+
+def test_all_fail_message():
+    chain = SourceChain([], sources=[Broken(), WrongShape()])
+    with pytest.raises(FetchError) as e:
+        chain.get("valuation", "600000.SH", "pb")
+    assert "网络断了" in str(e.value) and "少了这些列" in str(e.value)
+
+
+def test_unimplemented_capability_skipped():
+    chain = SourceChain([], sources=[Good()])
+    with pytest.raises(FetchError) as e:
+        chain.get("price", "600000.SH")
+    assert "没有任何数据源" in str(e.value)
+
+
+def test_cache_roundtrip(tmp_path):
+    Good.calls = 0
+    cache = Cache(tmp_path, {"valuation": 1})
+    c1 = SourceChain([], cache=cache, sources=[Good()])
+    a = c1.get("valuation", "600000.SH", "pb")
+    b = c1.get("valuation", "600000.SH", "pb")
+    assert Good.calls == 1
+    pd.testing.assert_frame_equal(a, b)
+    assert str(b["date"].dtype).startswith("datetime64")
+
+
+def test_registry_and_template():
+    names = available_sources()
+    assert {"akshare", "csv", "demo"} <= set(names)
+    assert "TEMPLATE" not in names
+    import importlib
+    tpl = importlib.import_module("avr.sources.TEMPLATE")
+    src = tpl.Source()
+    with pytest.raises(NoData):
+        src.valuation("600519", "pb")
+    with pytest.raises(ValueError):
+        load_source("nope")
+
+
+def test_csv_source(tmp_path):
+    (tmp_path / "valuation").mkdir()
+    (tmp_path / "valuation" / "600519.SH_pb.csv").write_text("date,value\n2024-01-01,8.1\n2024-01-08,8.0\n", encoding="utf-8")
+    (tmp_path / "profile.csv").write_text("symbol,name,industry\n600519,贵州茅台,白酒\n", encoding="utf-8")
+    src = load_source("csv", root=tmp_path)
+    chain = SourceChain([], sources=[src])
+    assert len(chain.get("valuation", "600519", "pb")) == 2
+    assert chain.get("profile", "600519.SH")["industry"] == "白酒"
+    with pytest.raises(FetchError):
+        chain.get("price", "600519.SH")
+
+
+# ---------- AKShare 格式转换：用真实样本 ----------
+
+def test_parse_csindex():
+    a = aks.parse_csindex(pd.read_csv(FIX / "csindex_000300.csv", dtype=str))
+    h = aks.parse_csindex(pd.read_csv(FIX / "csindex_930931.csv", dtype=str))
+    assert a["symbol"].iloc[0] == "000001.SZ"
+    assert h["symbol"].iloc[0] == "00001.HK"
+
+
+def test_parse_a_statements():
+    out = aks.parse_a_statements(pd.read_csv(FIX / "a_cashflow_000333.csv"), pd.read_csv(FIX / "a_profit_000333.csv"),
+                                 pd.read_csv(FIX / "a_balance_000333.csv"))
+    row = out[out["fiscal_year"] == 2025].iloc[0]
+    assert row["ocf"] == pytest.approx(53345930000.0)
+    assert row["capex"] == pytest.approx(11141889000.0)
+    assert row["net_profit"] == pytest.approx(43945410000.0, rel=1e-3)
+    assert row["debt"] == pytest.approx(43904550000 + 12658843000 + 3194774000 + 5821777000)
+    assert row["cash"] == pytest.approx(85247150000.0)
+    assert row["statement_type"] == "general"
+    assert row["available_date"] == pd.Timestamp("2026-03-31")
+
+
+def test_parse_hk_statements():
+    out = aks.parse_hk_statements(pd.read_csv(FIX / "hk_cashflow_00700.csv"), pd.read_csv(FIX / "hk_profit_00700.csv"),
+                                  pd.read_csv(FIX / "hk_balance_00700.csv"))
+    row = out[out["fiscal_year"] == 2025].iloc[0]
+    assert row["ocf"] == pytest.approx(303052000000)
+    assert row["capex"] == pytest.approx(87482000000 + 25393000000)
+    assert row["net_profit"] == pytest.approx(224842000000)
+    assert row["debt"] == pytest.approx(42618000000 + 208369000000)
+    assert row["cash"] == pytest.approx(141041000000 + 236801000000)
+    assert pd.isna(row["available_date"])
+
+
+def test_parse_misc():
+    assert aks.parse_cninfo_industry(pd.read_csv(FIX / "cninfo_industry_000333.csv", dtype=str)).startswith("可选消费")
+    pb = aks.parse_baidu(pd.read_csv(FIX / "baidu_pb_000333.csv"))
+    assert len(pb) > 500 and pb["value"].notna().all()
+    d = aks.parse_daily(pd.read_csv(FIX / "hk_daily_00700.csv"))
+    assert list(d.columns) == ["date", "open", "high", "low", "close"]
