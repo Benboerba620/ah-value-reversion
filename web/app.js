@@ -68,7 +68,8 @@
       layout: { background: { color: "transparent" }, textColor: css("--text-secondary"), fontFamily: css("--font") },
       grid: { vertLines: { color: css("--gridline") }, horzLines: { color: css("--gridline") } },
       rightPriceScale: { borderColor: css("--border") },
-      timeScale: { borderColor: css("--border") },
+      // 五年约 1200 根 K 线，默认最小间距会让 fitContent 显示不全，早期的买卖点就看不到
+      timeScale: { borderColor: css("--border"), minBarSpacing: 0.05 },
       localization: { locale: "zh-CN" },
     });
     charts.push(chart);
