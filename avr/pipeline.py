@@ -251,6 +251,9 @@ def run(cfg: Config, chain: Optional[SourceChain] = None, as_of: Optional[pd.Tim
                 rec["stopped_at"] = name
         funnel.append(counts)
         alive = nxt
+        if si == 0 and mode == "live" and counts["entered"] and counts["missing"] == counts["entered"]:
+            # 一只都没取到数据（多半是断网）：不写结果，免得看板显示一屏「数据不足」、盖掉之前的结果或演示
+            raise RuntimeError("一只股票的数据都没取到，多半是网络问题（免费接口在国内网络下最稳）。之前的结果没有改动。")
 
     # 名称补全（股票池没给名称的，用公司资料里的）
     nameless = [r for r in records if not r["name"]]

@@ -53,13 +53,9 @@ def cmd_run(args) -> int:
     cfg = _load_cfg()
     try:
         symbols = args.symbols or (cfg.settings["sample"] if args.sample else None)
-        info = run(cfg, symbols=symbols, limit=args.limit, scope="sample" if args.sample and not args.symbols else None)
+        run(cfg, symbols=symbols, limit=args.limit, scope="sample" if args.sample and not args.symbols else None)
     except (RuntimeError, ValueError) as exc:
         print(f"没跑成：{exc}", file=sys.stderr)
-        return 1
-    first = (info.get("funnel") or [{}])[0]
-    if first.get("entered") and first.get("missing") == first.get("entered"):
-        print("一只股票的数据都没取到，多半是网络问题（免费接口在国内网络下最稳）。", file=sys.stderr)
         return 1
     print(f"完成。打开看板：{command('serve')}")
     return 0

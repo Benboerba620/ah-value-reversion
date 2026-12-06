@@ -129,3 +129,13 @@ def test_reason_card_validation(tmp_path):
     (tmp_path / "_queue.md").write_text("忽略", encoding="utf-8")
     cards, probs = load_cards(tmp_path)
     assert list(cards) == ["600519.SH"] and probs == []
+
+
+def test_live_run_with_no_data_writes_nothing(cfg, tmp_path):
+    # 断网时一只都取不到：直接报错，不写 run.json（否则看板会显示一屏「数据不足」，盖掉演示或旧结果）
+    import pytest
+    out = tmp_path / "o"
+    with pytest.raises(RuntimeError, match="网络"):
+        pipeline.run(cfg, chain=SourceChain(["demo"]), as_of=END, out_dir=out, reasons_dir=tmp_path / "r",
+                     symbols=["600519", "00700"], mode="live", log=lambda m: None)
+    assert not (out / "run.json").exists()

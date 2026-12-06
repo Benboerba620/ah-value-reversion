@@ -28,7 +28,7 @@ curl -fsSL https://raw.githubusercontent.com/Benboerba620/ah-value-reversion/mai
 |---|---|
 | 打开看板（有真实结果看真实的，没有就看演示） | `./avr.sh`（Windows 双击 `avr.bat`，Mac 也可以双击 `avr.command`） |
 | 重跑 20 家典型公司（名单在 `config/settings.yaml` 的 `sample`） | `./avr.sh run --sample` |
-| 跑完整股票池（第一次约 35 分钟，之后有缓存约 1~2 分钟） | `./avr.sh run` |
+| 跑完整股票池（第一次约 35 分钟；同一天再跑约 10 秒，隔天要重新下载估值和行情） | `./avr.sh run` |
 | 先试股票池前 20 只 | `./avr.sh run --limit 20` |
 | 没网时看虚构公司演示 | `./avr.sh demo`，再 `./avr.sh serve --demo --open` |
 | 列出今天该扫描的跟踪（写进 `tracking/_scan.md`） | `./avr.sh track` |
