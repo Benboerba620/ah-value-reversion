@@ -6,7 +6,12 @@
 - 一键安装：Windows `install.ps1`（PowerShell 一行命令，或下载 ZIP 后双击 `install.bat`），Mac / Linux `install.sh`（终端一行命令）。没有 Python 时 Windows 用 winget 装 3.12；依赖装进项目里的 `.venv`；默认源装不上自动换清华镜像。
   之所以这样改：干净的 Mac 只有 `python3`、`pip3`，照 README 敲 `pip install` 第一步就报错；多数用户是 Windows，没装 Python。
 - `INSTALL-FOR-AI.md`：用户说「帮我安装 <仓库地址>」时 AI 照着做。
-- 装好后的快捷入口 `avr.bat`（Windows，双击打开看板）、`avr.sh`（Mac / Linux）。
+- 装好后的快捷入口 `avr.bat`（Windows，双击打开看板）、`avr.command`（Mac，双击打开看板）、`avr.sh`（Mac / Linux 终端）。
+- README 首页新手指引动图 `docs/demo.gif`（看板真实截图，`docs/gen_demo_gif.py` 生成）和两张架构图。
+
+### 文档
+- README 改写成大白话的新手手册：安装、看演示、换真实数据、查原因、改规则，每步都是「对 AI 说什么」；命令集中到 `docs/commands.md`。
+- 看板里的操作提示改成对 AI 说的话，不再出现命令。
 
 ### 改进
 - 程序提示的命令跟着安装方式变：一键安装的显示 `./avr.sh …` 或 `.\avr.bat …`，自己装环境的显示 `python -m avr …`。

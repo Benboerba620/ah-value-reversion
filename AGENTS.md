@@ -59,7 +59,8 @@
 ## 目录
 
 ```
-install.sh / install.ps1 一键安装；avr.sh / avr.bat 装好后的快捷入口
+install.sh / install.ps1 一键安装；avr.sh / avr.bat / avr.command 装好后的快捷入口
+docs/commands.md        命令参考；docs/gen_demo_gif.py 生成 README 动图（看板改版后重跑）
 config/rules.yaml       所有门槛（用户最常改的文件）
 config/settings.yaml    股票池、数据源顺序、缓存、端口
 avr/pipeline.py         完整流程：股票池 → 逐步筛选 → 回放 → 写结果

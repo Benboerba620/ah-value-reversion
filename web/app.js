@@ -223,7 +223,7 @@
           const u = safeUrl(s.url);
           return `<li>${u ? `<a href="${esc(u)}" target="_blank" rel="noopener noreferrer">${esc(s.title)}</a>` : esc(s.title)} <span class="muted">${esc(s.date)}</span></li>`;
         }).join("")}</ul>` :
-      `<p class="muted">还没有原因卡。让你的 AI 打开 <code>reasons/_queue.md</code>，按里面的做法上网查清楚，写成 <code>reasons/${esc(d.symbol)}.md</code>，再重跑 <code>python -m avr run</code>。</p>`;
+      `<p class="muted">还没有原因卡。对你的 AI 说「查一下 ${esc(d.symbol)} 为什么便宜，写成原因卡」，它查完会更新看板。</p>`;
 
     app.innerHTML = header(d.name, `${esc(d.symbol)} · ${esc(d.industry || "")} · 打分 ${num(d.score, 0)}`) +
       `<a class="back" href="#/">← 总览</a>
@@ -281,8 +281,8 @@
     const probs = (RUN.card_problems || []).map((p) => `<li>${esc(p)}</li>`).join("");
     app.innerHTML = header("原因卡", "AI 上网查清「为什么便宜」，判断是暂时性还是结构性") +
       `<div class="panel"><h2>怎么让 AI 查</h2><p>每次运行后，程序会把还没有原因卡的股票写进 <code>reasons/_queue.md</code>。对你的 AI（Claude Code、Codex 等）说：</p>
-      <pre class="code">打开 reasons/_queue.md，按里面的做法把名单上的股票逐只查完，写成原因卡，然后运行 python -m avr check 和 python -m avr run。</pre>
-      <p class="hint">每张卡必须写出处（标题、链接、发布日期）；格式见 avr/reasons.py 开头。</p></div>
+      <pre class="code">帮我把还没有原因卡的股票逐只查清楚为什么便宜，写成原因卡，然后更新看板。</pre>
+      <p class="hint">AI 会按项目里的说明去做：每条依据都要写出处（标题、链接、发布日期），拿不准就判「看不清」。</p></div>
       ${probs ? `<div class="panel"><h2>格式有问题的卡</h2><ul>${probs}</ul></div>` : ""}
       <div class="panel"><h2>通过筛选的股票</h2><table><thead><tr><th>公司</th><th>判断</th><th>写于</th></tr></thead><tbody>${rows || '<tr><td colspan="3" class="empty">没有</td></tr>'}</tbody></table></div>`;
     app.querySelectorAll("tr.click").forEach((tr) => tr.addEventListener("click", () => { location.hash = "#/stock/" + encodeURIComponent(tr.dataset.sym); }));
@@ -297,7 +297,7 @@
     app.innerHTML = header("规则", "所有门槛都在 config/rules.yaml，数据设置在 config/settings.yaml") +
       `<div class="panel"><h2>怎么改</h2><p>直接告诉你的 AI 想怎么改，例如：</p>
       <pre class="code">把估值门槛从 10% 分位改成 20%，现金流只要求 3 年为正，网格每跌 10% 加一格。改完检查并重跑。</pre>
-      <p class="hint">AI 会按项目里的 AGENTS.md 改 config/rules.yaml，然后运行 python -m avr check 和 python -m avr run。网页本身不能改规则，避免误操作。</p></div>
+      <p class="hint">AI 会按项目里的说明改规则文件，自己检查有没有写错，再重跑一遍让看板更新。网页本身不能改规则，避免误操作。</p></div>
       <div class="grid"><div class="panel"><h2>config/rules.yaml（文件现状）</h2><pre class="code">${esc(r.text)}</pre></div>
       <div class="panel"><h2>这次结果用的规则</h2><p class="hint">如果和左边不同，说明改了规则还没重跑。</p><pre class="code">${esc(live)}</pre></div></div>`;
   }
