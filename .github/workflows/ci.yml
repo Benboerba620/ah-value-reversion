@@ -85,7 +85,8 @@ jobs:
           Get-Content data\daily.log -ErrorAction SilentlyContinue
           if (-not (Test-Path data\daily.log)) { exit 1 }
           .\avr.bat daily --unschedule
-          schtasks /Query /TN "ah-value-reversion daily" 2>$null
+          $ErrorActionPreference = "Continue"  # 任务已删，schtasks 报「找不到」是预期的
+          schtasks /Query /TN "ah-value-reversion daily" 2>&1 | Out-Null
           if ($LASTEXITCODE -eq 0) { exit 1 }
           exit 0
       - name: README 里那行 irm | iex（从 GitHub 下载这次提交的脚本，在空文件夹里运行）
