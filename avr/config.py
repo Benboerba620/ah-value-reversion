@@ -60,6 +60,7 @@ RULES_SCHEMA: Dict[str, Any] = {
     },
     "charts": {
         "quadrant_pe": ("num_or_null", 0.1, 10000),
+        "quadrant_pb": ("num_or_null", 0.01, 1000),
         "quadrant_roic": ("num", -100, 100),
     },
 }

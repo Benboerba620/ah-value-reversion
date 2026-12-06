@@ -108,7 +108,10 @@ def test_server_endpoints(server):
                  ("/vendor/lightweight-charts-4.2.3.js", "application/javascript")):
         code, ctype, _ = get(server + f)
         assert code == 200 and ctype.startswith(t)
-    assert get(server + "/api/rules")[0] == 200
+    code, _, body = get(server + "/api/rules")
+    data = json.loads(body)
+    # parsed 给规则页比对「改了还没重跑」
+    assert code == 200 and data["parsed"]["pipeline"] and "valuation" in data["text"]
 
 
 @pytest.mark.parametrize("path", ["/../config/settings.yaml", "/%2e%2e/config/rules.yaml", "/..%2f..%2fREADME.md", "/vendor/../../avr/server.py"])

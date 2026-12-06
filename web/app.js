@@ -120,27 +120,33 @@
     return tipHtml(`${s.name} ${s.symbol}`, rows, s.status === "passed" ? "点击看详情" : "点击看每一步的判断");
   }
 
-  // ---------- PE–ROIC 四象限 ----------
+  // ---------- PE（或 PB）–ROIC 四象限 ----------
+  // 横轴可以是 PE 或 PB，都用对数刻度；超出范围的画在边上
+  const QX = {
+    pe_ttm: { name: "PE", axis: "PE（滚动市盈率，对数刻度）→ 越往右越贵", X0: 3, X1: 80, ticks: [3, 5, 8, 10, 15, 20, 30, 50, 80], d: 1, none: "亏损或没有 PE" },
+    pb: { name: "PB", axis: "PB（市净率，对数刻度）→ 越往右越贵", X0: 0.3, X1: 20, ticks: [0.3, 0.5, 1, 2, 3, 5, 10, 20], d: 2, none: "没有 PB 或净资产为负" },
+  };
   function quadrantSVG(stocks, opts) {
     const W = 900, H = 470, L = 54, R = 18, T = 18, B = 44, w = W - L - R, h = H - T - B;
+    const ax = QX[opts.metric || "pe_ttm"];
     const pts = [], skipped = { pe: 0, roic: 0 };
     stocks.forEach((s) => {
-      const pe = view(s, "pe_ttm").value, ro = roicOf(s);
+      const pe = view(s, opts.metric || "pe_ttm").value, ro = roicOf(s);
       if (!isNum(pe) || pe <= 0) { skipped.pe++; return; }
       if (ro == null) { skipped.roic++; return; }
       pts.push({ s, pe, ro, g: groupOf(s) });
     });
-    if (!pts.length) return { svg: '<div class="empty">没有同时有 PE 和 ROIC 的股票</div>', skipped, sweet: [] };
+    if (!pts.length) return { svg: `<div class="empty">没有同时有 ${ax.name} 和 ROIC 的股票</div>`, skipped, sweet: [], ax };
     const peLine = isNum(opts.peLine) ? opts.peLine : median(pts.map((p) => p.pe));
     const roLine = opts.roicLine;
-    const X0 = 3, X1 = 80;
+    const X0 = ax.X0, X1 = ax.X1;
     const ys = pts.map((p) => p.ro);
     const Y0 = clamp(Math.floor(Math.min(0, Math.min.apply(null, ys)) / 5) * 5, -10, 0);
     const Y1 = clamp(Math.ceil(Math.max(roLine + 10, Math.max.apply(null, ys)) / 5) * 5, 20, 45);
     const xs = (v) => L + (Math.log(clamp(v, X0, X1)) - Math.log(X0)) / (Math.log(X1) - Math.log(X0)) * w;
     const yv = (v) => T + (1 - (clamp(v, Y0, Y1) - Y0) / (Y1 - Y0)) * h;
     const px = xs(peLine), py = yv(roLine);
-    let o = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="PE 与 ROIC 四象限图">`;
+    let o = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${ax.name} 与 ROIC 四象限图">`;
     // 四块底色和标签
     o += `<rect x="${L}" y="${T}" width="${px - L}" height="${py - T}" fill="var(--quad-sweet-bg)" stroke="var(--quad-sweet-border)" stroke-dasharray="3 3"/>`;
     o += `<rect x="${L}" y="${py}" width="${px - L}" height="${T + h - py}" fill="var(--quad-trap-bg)"/>`;
@@ -152,10 +158,10 @@
     o += ql(L + 10, T + h - 24, "start", "便宜但回报低", "小心价值陷阱", "--warning");
     o += ql(L + w - 46, T + h - 24, "end", "贵且回报低", "", "--muted");
     // 坐标轴
-    [3, 5, 8, 10, 15, 20, 30, 50, 80].forEach((t) => {
+    ax.ticks.forEach((t) => {
       const x = xs(t);
       o += `<line x1="${x}" x2="${x}" y1="${T}" y2="${T + h}" stroke="var(--gridline)"/>` +
-        `<text x="${x}" y="${T + h + 16}" text-anchor="middle" font-size="11" fill="var(--muted)">${t === 80 ? "≥80" : t}</text>`;
+        `<text x="${x}" y="${T + h + 16}" text-anchor="middle" font-size="11" fill="var(--muted)">${t === X1 ? "≥" + t : t === X0 ? "≤" + t : t}</text>`;
     });
     for (let t = Y0; t <= Y1; t += (Y1 - Y0 > 30 ? 10 : 5)) {
       const y = yv(t);
@@ -163,11 +169,11 @@
         `<text x="${L - 8}" y="${y + 4}" text-anchor="end" font-size="11" fill="var(--muted)">${t}%</text>`;
     }
     if (Y0 < 0) o += `<line x1="${L}" x2="${L + w}" y1="${yv(0)}" y2="${yv(0)}" stroke="var(--baseline)"/>`;
-    o += `<text x="${L + w / 2}" y="${H - 6}" text-anchor="middle" font-size="12" fill="var(--text-secondary)">PE（滚动市盈率，对数刻度）→ 越往右越贵</text>`;
+    o += `<text x="${L + w / 2}" y="${H - 6}" text-anchor="middle" font-size="12" fill="var(--text-secondary)">${esc(ax.axis)}</text>`;
     o += `<text transform="translate(14 ${T + h / 2}) rotate(-90)" text-anchor="middle" font-size="12" fill="var(--text-secondary)">ROIC（投入资本回报率）→ 越往上越好</text>`;
     // 分界线
     o += `<line x1="${px}" x2="${px}" y1="${T}" y2="${T + h}" stroke="var(--baseline)" stroke-width="1.5" stroke-dasharray="5 4"/>` +
-      `<text x="${px + 4}" y="${T + h - 6}" font-size="11" fill="var(--muted)">PE ${num(peLine, 1)}${isNum(opts.peLine) ? "" : "（中位数）"}</text>`;
+      `<text x="${px + 4}" y="${T + h - 6}" font-size="11" fill="var(--muted)">${ax.name} ${num(peLine, ax.d)}${isNum(opts.peLine) ? "" : "（中位数）"}</text>`;
     o += `<line x1="${L}" x2="${L + w}" y1="${py}" y2="${py}" stroke="var(--baseline)" stroke-width="1.5" stroke-dasharray="5 4"/>` +
       `<text x="${L + w - 4}" y="${py - 5}" text-anchor="end" font-size="11" fill="var(--muted)">ROIC ${num(roLine, 0)}%</text>`;
     // 点：通过的最后画，压在最上面
@@ -202,7 +208,7 @@
     });
     o += "</svg>";
     const sweet = pts.filter((p) => p.pe <= peLine && p.ro >= roLine);
-    return { svg: o, skipped, sweet, peLine };
+    return { svg: o, skipped, sweet, peLine, ax };
   }
   function median(a) {
     const b = a.slice().sort((x, y) => x - y);
@@ -306,20 +312,28 @@
   function pbRows(list) {
     return list.map((s) => ({ s, v: view(s, "pb") })).filter((r) => r.v.ok && isNum(r.v.low) && isNum(r.v.high));
   }
+  function homeTabs(active) {
+    const t = (id, href, label, sub) => `<a class="tab${active === id ? " on" : ""}" href="${href}"><b>${esc(label)}</b><span>${esc(sub)}</span></a>`;
+    return `<nav class="tabs">${t("result", "#/", "筛选结果", "漏斗和通过筛选的股票")}${t("map", "#/map", "估值地图", "四象限图和 PB 历史区间")}</nav>`;
+  }
+  function quadOpts(metric) {
+    const ch = RUN.rules.charts || {};
+    return { metric, peLine: metric === "pb" ? ch.quadrant_pb : ch.quadrant_pe, roicLine: isNum(ch.quadrant_roic) ? ch.quadrant_roic : 10 };
+  }
   function renderHome() {
     setNav("home");
     const stocks = RUN.stocks || [], fin = finalistRows();
-    const ch = RUN.rules.charts || {};
-    const q = quadrantSVG(stocks, { peLine: ch.quadrant_pe, roicLine: isNum(ch.quadrant_roic) ? ch.quadrant_roic : 10 });
+    const q = quadrantSVG(stocks, quadOpts("pe_ttm"));
     const holding = fin.filter((s) => s.holding).length;
     const cheap = stocks.filter((s) => s.stopped_at !== (RUN.rules.pipeline || [])[0] && s.status !== "missing").length;
-    const kpi = (k, v, unit, sub, ratio, color, cls) => `<div class="kpi-card ${cls || ""}"><div class="kpi-card__k">${esc(k)}</div>
+    const kpi = (k, v, unit, sub, ratio, color, cls, href) => `<div class="kpi-card ${cls || ""}"${href ? ` data-href="${href}" style="cursor:pointer"` : ""}><div class="kpi-card__k">${esc(k)}</div>
       <div class="kpi-card__v">${v}<small>${esc(unit)}</small></div><div class="kpi-bar"><i style="width:${clamp(ratio, 0, 1) * 100}%;background:var(${color})"></i></div><div class="kpi-card__sub">${sub}</div></div>`;
     const total = RUN.universe_size || 1;
     const vsScale = Math.max.apply(null, [0.1].concat(fin.map((s) => s.replay ? Math.max(Math.abs(s.replay.total_return_on_budget || 0), Math.abs(s.replay.buy_and_hold || 0)) : 0)));
-    const cards = fin.map((s) => {
+    const SHOW = 12;
+    const cards = fin.map((s, i) => {
       const rp = s.replay, pe = view(s, "pe_ttm"), ro = roicOf(s);
-      return `<div class="stock-card" data-href="#/stock/${esc(encodeURIComponent(s.symbol))}">
+      return `<div class="stock-card${i >= SHOW ? " is-more" : ""}" data-href="#/stock/${esc(encodeURIComponent(s.symbol))}">
         <div class="stock-card__top"><div><div class="stock-card__title"><span class="rank-pill">#${s.rank}</span>${esc(s.name)}</div>
           <div class="stock-card__meta">${esc(s.symbol)} · ${esc(s.industry || "—")}</div></div>
           ${scoreRing(s.score)}</div>
@@ -328,28 +342,58 @@
         <div class="stock-card__foot"><span>PE ${isNum(pe.value) && pe.value > 0 ? num(pe.value, 1) : "—"} · ROIC ${ro != null ? num(ro, 1) + "%" : "—"}</span>
           <span>${verdictTag(s.reason)} ${s.holding ? '<span class="tag tag--warn">回放持仓中</span>' : ""}</span></div></div>`;
     }).join("");
-    const pbAll = pbRows(stocks).sort((a, b) => (a.s.status === "passed" ? 0 : 1) - (b.s.status === "passed" ? 0 : 1) || a.v.percentile - b.v.percentile);
-    app.innerHTML = header("总览", "估值够低 → 行业适用 → 现金流过关 → AI 查原因 → 网格回放和监控") +
+    app.innerHTML = header("总览", "估值够低 → 行业适用 → 现金流过关 → AI 查原因 → 网格回放和监控") + homeTabs("result") +
       `<div class="kpi-grid">
         ${kpi("股票池", RUN.universe_size, "只", `估值够低的 ${cheap} 只`, cheap / total, "--muted")}
         ${kpi("通过全部筛选", fin.length, "只", `占股票池 ${num(fin.length / total * 100, 0)}%`, fin.length / total, "--cat-1")}
-        ${kpi("便宜且回报高", q.sweet.length, "只", "四象限图左上角", q.sweet.length / total, "--good", "kpi-card--sweet")}
+        ${kpi("便宜且回报高", q.sweet.length, "只", "PE–ROIC 图左上角，点击去看 →", q.sweet.length / total, "--good", "kpi-card--sweet", "#/map")}
         ${kpi("回放中持仓", holding, "只", "按规则现在还拿着", fin.length ? holding / fin.length : 0, "--cat-2")}
       </div>
-      <div class="panel"><div class="panel__head"><div><h2>PE 和 ROIC 四象限</h2>
-        <p class="hint">每个点是一只股票。越往左越便宜（PE 低），越往上赚钱效率越高（ROIC = 税后经营利润 ÷ 股东权益和有息负债）。左上角是「又便宜、回报又高」的。悬停看数字，点击看详情。</p></div></div>
-        <div class="svg-wrap">${q.svg}</div>
+      <div class="panel"><h2>筛选漏斗</h2><p class="hint">每一步只看上一步留下来的股票。到「全部股票」页看每只被哪一步筛掉、为什么；到「规则」页看每一步的门槛。</p><div class="funnel">${renderFunnel()}</div></div>
+      <div class="panel"><h2>通过全部筛选的股票（${fin.length} 只）</h2>
+        <p class="hint">按打分排序：估值越低、自由现金流占利润越高、AI 判断原因越偏暂时性，分越高。回放收益按「全部格子的预算」算。点卡片看详情。</p>
+        ${fin.length ? `<div class="stock-cards" id="cards">${cards}</div>` : '<div class="empty">这次没有股票通过全部筛选。可以到「规则」页看门槛，或换一个股票池。</div>'}
+        ${fin.length > SHOW ? `<button class="more-btn" id="morecards">展开其余 ${fin.length - SHOW} 只</button>` : ""}
+        ${RUN.reason_queue ? `<p class="hint" style="margin-top:12px">有 ${RUN.reason_queue} 只还没有原因卡（或已过期）。对你的 AI 说「把还没有原因卡的股票查清楚为什么便宜」。</p>` : ""}</div>`;
+    const more = document.getElementById("morecards");
+    if (more) more.addEventListener("click", () => {
+      const open = document.getElementById("cards").classList.toggle("show-all");
+      more.textContent = open ? "收起" : `展开其余 ${fin.length - SHOW} 只`;
+    });
+  }
+
+  // ---------- 总览 · 估值地图 ----------
+  function renderMap() {
+    setNav("home");
+    const stocks = RUN.stocks || [], fin = finalistRows();
+    const pbAll = pbRows(stocks).sort((a, b) => (a.s.status === "passed" ? 0 : 1) - (b.s.status === "passed" ? 0 : 1) || a.v.percentile - b.v.percentile);
+    app.innerHTML = header("总览", "估值够低 → 行业适用 → 现金流过关 → AI 查原因 → 网格回放和监控") + homeTabs("map") +
+      `<div class="panel"><div class="panel__head"><div><h2 id="qtitle"></h2><p class="hint" id="qhint"></p></div>
+        <div class="seg" id="qseg"><button data-v="pe_ttm">横轴 PE</button><button data-v="pb">横轴 PB</button></div></div>
+        <div class="svg-wrap" id="quad"></div>
         <div class="legend-row"><div class="legend-items">${legendHtml(["pass", "later", "dear", "na"])}<span class="legend-item"><i class="dot dot--diamond" style="background:var(--muted)"></i>超出范围，画在边上</span></div>
-        <span>${q.skipped.pe ? `${q.skipped.pe} 只亏损或没有 PE` : ""}${q.skipped.pe && q.skipped.roic ? "，" : ""}${q.skipped.roic ? `${q.skipped.roic} 只算不出 ROIC（银行、保险或缺年报）` : ""}${q.skipped.pe || q.skipped.roic ? "，没画在图里" : ""}</span></div></div>
+        <span id="qskip"></span></div></div>
       <div class="panel"><div class="panel__head"><div><h2>PB 在自身 10 年里的位置</h2>
         <p class="hint">每行一只股票，左端是它近 10 年 PB 最低，右端是最高。蓝色带是中间 80% 的时候，竖线是中位数，圆点是现在。圆点越靠左，越接近历史最便宜。</p></div>
         <div class="seg" id="pbseg"><button data-v="pass" class="on">通过筛选的</button><button data-v="all">全部（按位置排序）</button></div></div>
-        <div class="svg-wrap svg-wrap--scroll" id="pbrange"></div></div>
-      <div class="panel"><h2>筛选漏斗</h2><p class="hint">每一步只看上一步留下来的股票。到「全部股票」页看每只被哪一步筛掉、为什么。</p><div class="funnel">${renderFunnel()}</div></div>
-      <div class="panel"><h2>通过全部筛选的股票（${fin.length} 只）</h2>
-        <p class="hint">按打分排序：估值越低、自由现金流占利润越高、AI 判断原因越偏暂时性，分越高。回放收益按「全部格子的预算」算。点卡片看详情。</p>
-        ${fin.length ? `<div class="stock-cards">${cards}</div>` : '<div class="empty">这次没有股票通过全部筛选。可以到「规则」页看门槛，或换一个股票池。</div>'}
-        ${RUN.reason_queue ? `<p class="hint" style="margin-top:12px">有 ${RUN.reason_queue} 只还没有原因卡（或已过期）。对你的 AI 说「把还没有原因卡的股票查清楚为什么便宜」。</p>` : ""}</div>`;
+        <div class="svg-wrap svg-wrap--scroll" id="pbrange"></div></div>`;
+    const drawQ = (metric) => {
+      const q = quadrantSVG(stocks, quadOpts(metric)), n = q.ax.name;
+      document.getElementById("quad").innerHTML = q.svg;
+      document.getElementById("qtitle").textContent = `${n} 和 ROIC 四象限（左上角 ${q.sweet.length} 只）`;
+      document.getElementById("qhint").textContent = metric === "pb"
+        ? "每个点是一只股票。越往左越便宜（PB 低，按净资产算），越往上赚钱效率越高。PB 适合看利润波动大的公司（比如周期股），PE 在利润低谷时会虚高。悬停看数字，点击看详情。"
+        : "每个点是一只股票。越往左越便宜（PE 低），越往上赚钱效率越高（ROIC = 税后经营利润 ÷ 股东权益和有息负债）。左上角是「又便宜、回报又高」的。悬停看数字，点击看详情。";
+      const k = q.skipped;
+      document.getElementById("qskip").textContent = (k.pe ? `${k.pe} 只${q.ax.none}` : "") + (k.pe && k.roic ? "，" : "") +
+        (k.roic ? `${k.roic} 只算不出 ROIC（银行、保险或缺年报）` : "") + (k.pe || k.roic ? "，没画在图里" : "");
+      document.querySelectorAll("#qseg button").forEach((b) => b.classList.toggle("on", b.dataset.v === metric));
+      try { localStorage.setItem("avr.quadX", metric); } catch (e) { /* 不能存就不存 */ }
+    };
+    let saved = "pe_ttm";
+    try { saved = localStorage.getItem("avr.quadX") === "pb" ? "pb" : "pe_ttm"; } catch (e) { /* 默认 PE */ }
+    drawQ(saved);
+    document.querySelectorAll("#qseg button").forEach((b) => b.addEventListener("click", () => drawQ(b.dataset.v)));
     const drawPb = (mode) => {
       const rows = mode === "pass" ? pbAll.filter((r) => r.s.status === "passed") : pbAll.slice().sort((a, b) => a.v.percentile - b.v.percentile);
       document.getElementById("pbrange").innerHTML = rows.length ? pbRangeSVG(rows) : '<div class="empty">没有可画的股票</div>';
@@ -764,18 +808,153 @@
       ${probs ? `<div class="panel"><h2>格式有问题的卡</h2><ul>${probs}</ul></div>` : ""}`;
   }
 
-  // ---------- 规则 ----------
+  // ---------- 规则：用大白话和示意图讲每一步，改规则交给用户的 AI ----------
+  function flatRules(o, pre, out) {
+    out = out || {};
+    Object.keys(o || {}).forEach((k) => {
+      const v = o[k], key = pre ? pre + "." + k : k;
+      if (v && typeof v === "object" && !Array.isArray(v)) flatRules(v, key, out); else out[key] = JSON.stringify(v);
+    });
+    return out;
+  }
+  function sayAI(text) {
+    return `<div class="say-ai"><span class="say-ai__k">想改就对 AI 说</span><span class="say-ai__t">「${esc(text)}」</span><button class="say-ai__copy" data-copy="${esc(text)}">复制</button></div>`;
+  }
+  function ruleBlock(no, title, plain, visual, ask, count) {
+    return `<section class="panel rule-block"><div class="rule-block__head"><span class="rule-no">${esc(no)}</span><h2>${esc(title)}</h2>${count || ""}</div>
+      <div class="rule-block__body"><div class="rule-block__text">${plain}</div><div class="rule-block__viz">${visual}</div></div>${sayAI(ask)}</section>`;
+  }
+  // 估值分位尺：0~100，够低的区域、卖出线
+  function pctRulerSVG(maxP, exitP) {
+    const W = 460, H = 92, L = 14, w = W - 28, xs = (v) => L + clamp(v, 0, 100) / 100 * w, y = 40;
+    let o = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="估值分位示意">`;
+    o += `<rect x="${L}" y="${y}" width="${w}" height="12" rx="6" fill="var(--surface-3)"/>`;
+    o += `<rect x="${L}" y="${y}" width="${xs(maxP) - L}" height="12" rx="6" fill="var(--good)"/>`;
+    o += `<text x="${L}" y="${y - 10}" font-size="12" font-weight="650" fill="var(--good)">≤ ${maxP}%：够低，出现买入信号</text>`;
+    if (isNum(exitP)) {
+      o += `<line x1="${xs(exitP)}" x2="${xs(exitP)}" y1="${y - 4}" y2="${y + 16}" stroke="var(--cat-2)" stroke-width="2.5"/>` +
+        `<text x="${xs(exitP)}" y="${y + 32}" text-anchor="middle" font-size="12" font-weight="650" fill="var(--cat-2)">回到 ${exitP}%：回放里卖出</text>`;
+    }
+    [0, 100].forEach((t) => { o += `<text x="${xs(t)}" y="${H - 4}" text-anchor="${t ? "end" : "start"}" font-size="11" fill="var(--muted)">${t ? "历史最贵" : "历史最便宜"}</text>`; });
+    return o + "</svg>";
+  }
+  // 年份格子：n 年里至少 k 年为正
+  function yearBoxes(n, k, label) {
+    let cells = "";
+    for (let i = 0; i < n; i++) cells += `<i class="${i < k ? "ok" : "free"}" title="${i < k ? "要为正" : "可以为负"}"></i>`;
+    return `<div class="year-boxes"><div class="year-boxes__k">${esc(label)}</div><div class="year-boxes__cells">${cells}</div><div class="year-boxes__n">${n} 年里至少 ${k} 年为正</div></div>`;
+  }
+  function ratioBarSVG(min) {
+    const W = 460, H = 58, L = 14, w = W - 28, m = 1.5, xs = (v) => L + clamp(v, 0, m) / m * w, y = 24;
+    return `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="自由现金流占利润的门槛">` +
+      `<rect x="${L}" y="${y}" width="${w}" height="10" rx="5" fill="var(--surface-3)"/>` +
+      `<rect x="${xs(min)}" y="${y}" width="${L + w - xs(min)}" height="10" rx="5" fill="var(--good)"/>` +
+      `<text x="${xs(min) + 4}" y="${y - 8}" font-size="12" font-weight="650" fill="var(--good)">≥ ${Math.round(min * 100)}%：利润大多是真金白银，过</text>` +
+      `<text x="${xs(1)}" y="${y + 26}" text-anchor="middle" font-size="11" fill="var(--muted)">100%：利润全部变成现金</text>` +
+      `<text x="${L}" y="${y + 26}" font-size="11" fill="var(--muted)">0%</text></svg>`;
+  }
+  function debtBlocksHtml(max) {
+    let b = "";
+    for (let i = 0; i < Math.ceil(max); i++) b += `<i style="width:${Math.min(1, max - i) * 56}px"></i>`;
+    return `<div class="debt-blocks"><div><span class="debt-blocks__k">净负债</span><span class="debt-blocks__bar debt-blocks__bar--debt" style="width:${max * 56 + (Math.ceil(max) - 1) * 4}px"></span></div>
+      <div><span class="debt-blocks__k">经营现金流</span><span class="debt-blocks__cells">${b}</span></div>
+      <div class="hint" style="margin:4px 0 0">净负债不超过 ${max} 年的经营现金流，也就是不靠借新债，约 ${max} 年能用经营赚的钱还清；手里现金比负债多的公司直接过。</div></div>`;
+  }
+  function weightBarHtml(rk) {
+    const parts = [["估值有多低", rk.weight_valuation_depth, "--cat-1"], ["利润有多少变成现金", rk.weight_cash_quality, "--cat-3"], ["AI 判断原因是不是暂时的", rk.weight_reason, "--cat-5"]];
+    const tot = parts.reduce((a, p) => a + (p[1] || 0), 0) || 1;
+    const bar = parts.filter((p) => p[1] > 0).map((p) => `<div style="width:${p[1] / tot * 100}%;background:var(${p[2]})" data-tip="${esc(esc(p[0]) + "：" + Math.round(p[1] / tot * 100) + "%")}"></div>`).join("");
+    const leg = parts.map((p) => `<span class="legend-item"><i class="swatch" style="background:var(${p[2]})"></i>${esc(p[0])} <b>${Math.round((p[1] || 0) / tot * 100)}%</b></span>`).join("");
+    return `<div class="weight-bar">${bar}</div><div class="legend-items" style="margin-top:8px;font-size:12px">${leg}</div>`;
+  }
+  // 网格示意：股价一路跌、每跌一格加仓，止损线，估值回到中位数卖出
+  function gridDiagramSVG(g) {
+    const W = 520, H = 250, L = 96, R = 20, T = 22, B = 30, w = W - L - R, h = H - T - B;
+    const step = g.step_pct / 100, n = g.max_lots;
+    const lots = []; for (let i = 0; i < n; i++) lots.push(100 * (1 - step * i));
+    const avg = lots.reduce((a, b) => a + b, 0) / n, stop = isNum(g.stop_loss_pct) ? avg * (1 - g.stop_loss_pct / 100) : null;
+    const lo = Math.min(lots[n - 1] - 6, stop != null ? stop - 4 : 999), hi = 118;
+    const yv = (v) => T + (1 - (v - lo) / (hi - lo)) * h;
+    const xAt = (i) => L + 20 + i * (w * 0.62 / Math.max(1, n - 1));
+    let o = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="网格回放示意">`;
+    // 价格路径：每格之间先小反弹再跌，最后回升到卖出点
+    let d = `M${L} ${yv(103)} L${xAt(0)} ${yv(100)}`;
+    for (let i = 1; i < n; i++) d += ` L${(xAt(i - 1) + xAt(i)) / 2} ${yv(lots[i - 1] - step * 30)} L${xAt(i)} ${yv(lots[i])}`;
+    const xEnd = L + w - 30;
+    d += ` L${xAt(n - 1) + 20} ${yv(lots[n - 1] - 3)} L${(xAt(n - 1) + xEnd) / 2} ${yv(avg)} L${xEnd} ${yv(112)}`;
+    lots.forEach((v, i) => {
+      o += `<line x1="${L}" x2="${xAt(i)}" y1="${yv(v)}" y2="${yv(v)}" stroke="var(--gridline)" stroke-dasharray="3 3"/>` +
+        `<text x="${L - 6}" y="${yv(v) + 4}" text-anchor="end" font-size="11" fill="var(--text-secondary)">第 ${i + 1} 格${i ? " −" + Math.round(step * i * 100) + "%" : ""}</text>`;
+    });
+    if (stop != null) o += `<line x1="${L}" x2="${L + w}" y1="${yv(stop)}" y2="${yv(stop)}" stroke="var(--warning)" stroke-width="1.5" stroke-dasharray="6 4"/>` +
+      `<text x="${L + w}" y="${yv(stop) - 5}" text-anchor="end" font-size="11" font-weight="650" fill="var(--warning)">止损线：比平均成本低 ${g.stop_loss_pct}%</text>`;
+    o += `<path d="${d}" fill="none" stroke="var(--text-secondary)" stroke-width="2" stroke-linejoin="round"/>`;
+    lots.forEach((v, i) => { o += `<circle cx="${xAt(i)}" cy="${yv(v)}" r="6" fill="var(--cat-1)" stroke="var(--surface-1)" stroke-width="2"/>`; });
+    o += `<circle cx="${xEnd}" cy="${yv(112)}" r="6" fill="var(--cat-2)" stroke="var(--surface-1)" stroke-width="2"/>` +
+      `<text x="${xEnd - 10}" y="${yv(112) - 10}" text-anchor="end" font-size="11" font-weight="650" fill="var(--cat-2)">估值回到 ${g.exit_percentile}% 分位：全部卖出</text>`;
+    o += `<text x="${L}" y="${H - 8}" font-size="11" fill="var(--muted)">时间 →（示意图，不是真实股价）</text>`;
+    return o + "</svg>";
+  }
   async function renderRules() {
     setNav("rules");
-    let r = { text: "", settings: "" };
-    try { r = await getJSON("/api/rules"); } catch (e) { /* 显示空 */ }
-    const live = JSON.stringify(RUN.rules, null, 2);
-    app.innerHTML = header("规则", "所有门槛都在 config/rules.yaml，数据设置在 config/settings.yaml") +
-      `<div class="panel"><h2>怎么改</h2><p>直接告诉你的 AI 想怎么改，例如：</p>
-      <pre class="code">把估值门槛从 10% 分位改成 20%，现金流只要求 3 年为正，网格每跌 10% 加一格。改完检查并重跑。</pre>
-      <p class="hint">AI 会按项目里的说明改规则文件，自己检查有没有写错，再重跑一遍让看板更新。网页本身不能改规则，避免误操作。</p></div>
-      <div class="grid"><div class="panel"><h2>config/rules.yaml（文件现状）</h2><pre class="code">${esc(r.text)}</pre></div>
-      <div class="panel"><h2>这次结果用的规则</h2><p class="hint">如果和左边不同，说明改了规则还没重跑。</p><pre class="code">${esc(live)}</pre></div></div>`;
+    let r = { text: "", parsed: null };
+    try { r = await getJSON("/api/rules"); } catch (e) { /* 用这次结果的规则 */ }
+    const used = RUN.rules, R0 = r.parsed || used;
+    const fu = flatRules(used), ff = r.parsed ? flatRules(r.parsed) : fu;
+    // 没写和写 null 当成一样（新加的可选项在旧结果里没有）
+    const same = (x, y) => (x === undefined ? "null" : x) === (y === undefined ? "null" : y);
+    const changed = Object.keys(Object.assign({}, fu, ff)).filter((k) => !same(fu[k], ff[k]));
+    const v = R0.valuation || {}, sc = R0.sector || {}, cf = R0.cashflow || {}, rk = R0.ranking || {}, g = R0.grid || {}, ch = R0.charts || {};
+    const fun = {}; (RUN.funnel || []).forEach((f) => { fun[f.step] = f; });
+    const cnt = (step) => fun[step] ? `<span class="rule-count">这次：${fun[step].entered} 只 → <b>${fun[step].passed}</b> 只通过</span>` : "";
+    const metricName = { pb: "PB（市净率）", pe_ttm: "PE（滚动市盈率）" };
+    const ms = (v.metrics || []).map((m) => metricName[m] || m);
+    const chips = (arr, cls) => (arr || []).map((k) => `<span class="kw ${cls || ""}">${esc(k)}</span>`).join("");
+    const pipe = R0.pipeline || [];
+    const flowNames = { valuation: "估值够低", sector: "行业适用", cashflow: "现金流过关" };
+    const flow = [`<div class="flow-step flow-step--pool"><b>股票池</b><span>${RUN.universe_size} 只</span></div>`]
+      .concat(pipe.map((n, i) => `<div class="flow-step"><b>${i + 1}. ${esc(flowNames[n] || stepTitle(n))}</b><span>${fun[n] ? fun[n].passed + " 只通过" : "—"}</span></div>`))
+      .concat([`<div class="flow-step flow-step--ai"><b>AI 查原因</b><span>原因卡</span></div>`, `<div class="flow-step flow-step--ai"><b>网格回放</b><span>${(RUN.finalists || []).length} 只</span></div>`])
+      .join('<span class="flow-arrow">→</span>');
+    const banner = changed.length ? `<div class="panel rule-banner"><b>规则文件改过了，看板上的结果还是旧规则跑的。</b> 改动的项：${changed.slice(0, 6).map((k) => `<code>${esc(k)}</code> ${esc(fu[k] || "无")} → ${esc(ff[k] || "删掉了")}`).join("；")}${changed.length > 6 ? ` 等 ${changed.length} 项` : ""}。${sayAI("用新规则重跑一遍")}</div>` : "";
+    const exitOk = isNum(g.exit_percentile);
+    app.innerHTML = header("规则", "一只股票要连过这几关，才进入「建议深入研究」") + banner +
+      `<div class="panel rule-howto"><div class="rule-howto__icon">AI</div><div><h2>这个页面只用来看，改规则交给你的 AI</h2>
+        <p>每一关下面都有一句示范，复制给你的 AI（Claude Code、Codex、Cursor 都行）。它会改规则文件、检查有没有写错，再重跑一遍让看板更新。也可以一次说好几条，比如「估值门槛放宽到 20% 分位，网格每跌 10% 加一格，改完重跑」。</p></div></div>
+      <div class="panel"><h2>筛选顺序</h2><p class="hint">从左到右一关一关过，前一关没过的股票后面不再看。数字是这次运行的结果。</p><div class="flow">${flow}</div></div>` +
+      ruleBlock("1", "估值够低", `<p>拿现在的 ${esc(ms.join(" 和 "))}，和这只股票<b>自己过去 ${v.lookback_years} 年</b>比，排个位置（分位）。</p>
+        <p>排在最便宜的 <b>${v.max_percentile}%</b> 以内才算够低，也就是比过去 ${100 - v.max_percentile}% 的时候都便宜。${(v.metrics || []).length > 1 ? (v.mode === "all" ? "两个指标<b>都要</b>够低。" : "两个指标<b>任一个</b>够低就算过。") : ""}</p>
+        <p>上市不满 <b>${v.min_history_years} 年</b>的不看，历史太短，比不出高低。</p>
+        <p>周期股只看 PB：利润在谷底时 PE 反而很高，会看错。行业名里带下面这些词的算周期股：</p><div class="kw-list">${chips(v.cyclical_keywords)}</div>`,
+        pctRulerSVG(v.max_percentile, exitOk ? g.exit_percentile : null), `把估值门槛从 ${v.max_percentile}% 分位放宽到 ${Math.min(50, v.max_percentile * 2)}%`, cnt("valuation")) +
+      ruleBlock("2", "行业适用", `<p>下面这些行业<b>直接排除</b>：它们的现金流和负债跟普通公司不是一回事（比如银行的负债就是存款），下一关的现金流标准对它们不适用。</p><p>行业名里带这些词就排除：</p>`,
+        `<div class="kw-list kw-list--big">${chips(sc.exclude_keywords, "kw--out")}</div>`, "把地产从排除名单里去掉", cnt("sector")) +
+      ruleBlock("3", "现金流过关", `<p>看最近 <b>${cf.years}</b> 个完整财年的年报，四个条件都满足才算过：</p>
+        <ol><li>经营现金流：${cf.years} 年里至少 <b>${cf.ocf_positive_min_years}</b> 年为正。</li>
+        <li>自由现金流（经营现金流减去资本开支）：至少 <b>${cf.fcf_positive_min_years}</b> 年为正。</li>
+        <li>${cf.years} 年加总的自由现金流 ≥ 加总净利润的 <b>${Math.round(cf.fcf_to_profit_min * 100)}%</b>，说明利润是真赚到了钱，不是只在账面上。</li>
+        <li>净负债 ≤ <b>${cf.net_debt_to_ocf_max}</b> 倍的年经营现金流。</li></ol>`,
+        yearBoxes(cf.years, cf.ocf_positive_min_years, "经营现金流") + yearBoxes(cf.years, cf.fcf_positive_min_years, "自由现金流") + ratioBarSVG(cf.fcf_to_profit_min) + debtBlocksHtml(cf.net_debt_to_ocf_max),
+        `自由现金流只要求 ${Math.max(1, cf.fcf_positive_min_years - 1)} 年为正`, cnt("cashflow")) +
+      ruleBlock("4", "打分排序", `<p>过了前面几关的股票按下面三项打分，满分 100。分数最高的 <b>${rk.top_n}</b> 只标「建议深入研究」。</p>
+        <p>AI 原因卡的判断：暂时性的问题得满分，看不清得一半，结构性的问题得 0 分。原因卡还没写的按看不清算。</p>`,
+        weightBarHtml(rk), "排序更看重现金流，三项改成 30%、50%、20%") +
+      ruleBlock("5", "网格回放（策略演示，不是投资建议）", `<p>用过去 <b>${g.replay_years}</b> 年的数据模拟：如果当时按这套规则买卖，结果会怎样。每一天只用当天以前能看到的数据。</p>
+        <ul><li>出现估值信号后，第二天开盘买第 1 格。</li>
+        <li>之后每比上一格的买入价再跌 <b>${g.step_pct}%</b>，加一格，最多 <b>${g.max_lots}</b> 格，每格金额相同。</li>
+        <li>估值分位回到 <b>${g.exit_percentile}%</b> 以上（${g.exit_percentile === 50 ? "历史中位数" : "这个位置"}），全部卖出。</li>
+        <li>${isNum(g.stop_loss_pct) ? `收盘价比平均成本低 <b>${g.stop_loss_pct}%</b>，全部止损。` : "不设止损。"}</li>
+        ${g.halt_on_fundamental_break ? "<li>新年报显示现金流不再过关，就不再加格（已买的不卖）。</li>" : ""}
+        <li>卖出后至少隔 <b>${g.cooldown_days}</b> 天才重新开始。年报在财年结束 ${g.report_lag_days} 天后（A 股按公告日）才算看得到。</li></ul>`,
+        gridDiagramSVG(g), `网格每跌 ${g.step_pct + 2}% 加一格，止损改成 ${isNum(g.stop_loss_pct) ? g.stop_loss_pct - 10 : 25}%`) +
+      `<div class="grid"><div class="panel"><h2>数据不全时</h2><p>${R0.on_missing === "pass" ? "当作<b>过了</b>，宽松一些。不过回放要求现金流明确过关才买，这类股票在回放里不会买入。" : "当作<b>没过</b>，宁可漏掉也不放进来。全部股票页里这类股票标「数据不足」。"}</p>${sayAI(R0.on_missing === "pass" ? "数据不全的股票当作没过" : "数据不全的股票先放过，我自己看")}</div>
+        <div class="panel"><h2>估值地图的分界线</h2><p>只影响画图，不影响筛选。ROIC 高于 <b>${ch.quadrant_roic}%</b> 算回报高；PE 分界线${isNum(ch.quadrant_pe) ? `是 <b>${ch.quadrant_pe}</b>` : "用股票池的中位数"}，PB 分界线${isNum(ch.quadrant_pb) ? `是 <b>${ch.quadrant_pb}</b>` : "用股票池的中位数"}。</p>${sayAI("四象限的 ROIC 分界线改成 15%")}</div></div>
+      <details class="panel raw-rules"><summary>看原始规则文件（给 AI 和想自己改的人）</summary><p class="hint">文件在 config/rules.yaml。每一项上方都有中文注释。</p><pre class="code">${esc(r.text || JSON.stringify(used, null, 2))}</pre></details>`;
+    app.querySelectorAll("[data-copy]").forEach((b) => b.addEventListener("click", () => {
+      const t = b.getAttribute("data-copy");
+      const done = () => { b.textContent = "已复制"; setTimeout(() => { b.textContent = "复制"; }, 1500); };
+      if (navigator.clipboard) navigator.clipboard.writeText(t).then(done, () => { b.textContent = "请手动复制"; }); else b.textContent = "请手动复制";
+    }));
   }
 
   function renderAbout() {
@@ -808,6 +987,7 @@
     }
     window.scrollTo(0, 0);
     if (h.startsWith("#/stock/")) return renderStock(decodeURIComponent(h.slice(8)));
+    if (h === "#/map") return renderMap();
     if (h === "#/all") return renderAll();
     if (h === "#/tracking") return renderTracking();
     if (h === "#/reasons") return renderReasons();

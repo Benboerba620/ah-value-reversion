@@ -3,7 +3,7 @@
 接口：
   GET /api/run              最近一次结果（总览、漏斗、股票列表）
   GET /api/stock/<代码>      单只股票详情（估值走廊、网格回放、监控、原因卡）
-  GET /api/rules            当前规则文件原文
+  GET /api/rules            当前规则文件原文和解析结果
 """
 from __future__ import annotations
 
@@ -124,7 +124,15 @@ def make_handler(cfg: Config, demo: bool):
                 self._json(200, {"topics": topics, "problems": problems})
                 return
             if path == "/api/rules":
-                self._json(200, {"text": (cfg.config_dir / "rules.yaml").read_text(encoding="utf-8"),
+                # parsed：文件现状解析后的结果，看板拿它和这次结果用的规则比，提示「改了还没重跑」
+                import yaml
+
+                text = (cfg.config_dir / "rules.yaml").read_text(encoding="utf-8")
+                try:
+                    parsed = yaml.safe_load(text)
+                except yaml.YAMLError:
+                    parsed = None
+                self._json(200, {"text": text, "parsed": parsed if isinstance(parsed, dict) else None,
                                  "settings": (cfg.config_dir / "settings.yaml").read_text(encoding="utf-8")})
                 return
             if path in ("/", "/index.html"):

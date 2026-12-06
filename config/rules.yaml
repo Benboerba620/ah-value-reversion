@@ -76,7 +76,9 @@ grid:
 
 # 看板里的图（只影响画图，不影响筛选和回放）
 charts:
-  # PE-ROIC 四象限图的两条分界线。quadrant_pe 写 null 表示用股票池 PE 的中位数
+  # 四象限图（横轴 PE 或 PB，纵轴 ROIC）的分界线。quadrant_pe 写 null 表示用股票池 PE 的中位数
   quadrant_pe: null
+  # 切换成 PB-ROIC 图时的 PB 分界线，null 表示用股票池 PB 的中位数
+  quadrant_pb: null
   # ROIC（%）高于这条线算「回报高」
   quadrant_roic: 10
