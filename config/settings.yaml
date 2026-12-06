@@ -50,7 +50,8 @@ cache_hours:
   universe: 168
   valuation: 20
   price: 20
-  financials: 168
+  # 年报一年只出一次，30 天重下一次就够；代价是新年报最多晚 30 天才用上，想马上用就删掉 data/cache/financials
+  financials: 720
   profile: 720
 
 # 同时下载几只股票。免费接口对频率敏感，不建议超过 4。
