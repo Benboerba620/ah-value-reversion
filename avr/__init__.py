@@ -11,7 +11,7 @@ os.environ.setdefault("TQDM_DISABLE", "1")
 # macOS 自带的 Python 3.9 用 LibreSSL，urllib3 2.x 每次都会打一条英文警告。不影响联网，屏蔽掉免得吓到新用户。
 warnings.filterwarnings("ignore", message="urllib3 v2 only supports OpenSSL")
 
-__version__ = "0.2.1"
+__version__ = "0.2.2"
 
 _ROOT = Path(__file__).resolve().parents[1]
 
