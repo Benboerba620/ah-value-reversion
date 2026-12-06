@@ -174,6 +174,10 @@ def _cross_checks(rules: Dict[str, Any], errors: List[str]) -> None:
         for name in pipe:
             if name not in known:
                 errors.append(f"rules.pipeline 里的 {name!r} 找不到对应文件 avr/rules/{name}.py（已有：{sorted(known)}）")
+            else:
+                problem = _import_problem(f"avr.rules.{name}", "evaluate")
+                if problem:
+                    errors.append(f"avr/rules/{name}.py 加载不了：{problem}")
         if len(set(pipe)) != len(pipe):
             errors.append("rules.pipeline 里有重复的步骤")
     val = rules.get("valuation")
@@ -181,6 +185,11 @@ def _cross_checks(rules: Dict[str, Any], errors: List[str]) -> None:
         lb, mh = val.get("lookback_years"), val.get("min_history_years")
         if isinstance(lb, int) and isinstance(mh, int) and mh > lb:
             errors.append("valuation.min_history_years 不能大于 lookback_years")
+    grid = rules.get("grid")
+    if isinstance(val, dict) and isinstance(grid, dict):
+        mp, ep = val.get("max_percentile"), grid.get("exit_percentile")
+        if isinstance(mp, (int, float)) and isinstance(ep, (int, float)) and ep <= mp:
+            errors.append(f"grid.exit_percentile = {ep} 要大于 valuation.max_percentile = {mp}，否则回放会刚买就卖、来回交易")
     cf = rules.get("cashflow")
     if isinstance(cf, dict):
         yrs = cf.get("years")
@@ -188,6 +197,21 @@ def _cross_checks(rules: Dict[str, Any], errors: List[str]) -> None:
             v = cf.get(k)
             if isinstance(yrs, int) and isinstance(v, int) and v > yrs:
                 errors.append(f"cashflow.{k} = {v} 不能大于 cashflow.years = {yrs}")
+
+
+def _import_problem(module: str, attr: str) -> str:
+    """试着加载一个规则或数据源文件；有问题返回中文说明，没问题返回空字符串。"""
+    import importlib
+
+    try:
+        mod = importlib.import_module(module)
+    except SyntaxError as exc:
+        return f"第 {exc.lineno} 行语法错误：{exc.msg}"
+    except Exception as exc:
+        return f"{type(exc).__name__}: {exc}"
+    if not hasattr(mod, attr):
+        return f"里面要有 {attr}"
+    return ""
 
 
 @dataclass
@@ -222,6 +246,10 @@ def load(config_dir: Optional[Path] = None, root: Optional[Path] = None) -> Conf
         for name in settings["sources"]:
             if name not in known:
                 errors.append(f"settings.sources 里的 {name!r} 找不到对应文件 avr/sources/{name}_source.py（已有：{sorted(known)}）")
+            else:
+                problem = _import_problem(f"avr.sources.{name}_source", "Source")
+                if problem:
+                    errors.append(f"avr/sources/{name}_source.py 加载不了：{problem}")
     if errors:
         raise ConfigError("配置有 %d 处问题：\n  - " % len(errors) + "\n  - ".join(errors))
     return Config(rules=rules, settings=settings, root=Path(root) if root else ROOT, config_dir=cdir)

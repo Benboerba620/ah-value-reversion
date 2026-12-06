@@ -98,7 +98,8 @@ def _col(df: pd.DataFrame, name: str) -> pd.Series:
 
 def _by_year(df: pd.DataFrame) -> pd.DataFrame:
     df = df.copy()
-    df["fiscal_year"] = pd.to_datetime(df["REPORT_DATE"], errors="coerce").dt.year
+    df["_period_end"] = pd.to_datetime(df["REPORT_DATE"], errors="coerce")
+    df["fiscal_year"] = df["_period_end"].dt.year
     df = df.dropna(subset=["fiscal_year"])
     df["fiscal_year"] = df["fiscal_year"].astype(int)
     return df.drop_duplicates("fiscal_year", keep="first").set_index("fiscal_year")
@@ -114,8 +115,11 @@ def parse_a_statements(cash: pd.DataFrame, profit: pd.DataFrame, balance: pd.Dat
     out["capex"] = _col(c, "CONSTRUCT_LONG_ASSET").abs().reindex(years)
     out["net_profit"] = _col(p, "PARENT_NETPROFIT").reindex(years)
     debt_cols = ["SHORT_LOAN", "LONG_LOAN", "BOND_PAYABLE", "NONCURRENT_LIAB_1YEAR"]
-    debt = pd.concat([_col(b, k) for k in debt_cols], axis=1).sum(axis=1, min_count=1) if len(b) else pd.Series(dtype=float)
+    # 有资产负债表的年份，借款科目为空表示没有借款，按 0；没有资产负债表的年份留空
+    debt = pd.concat([_col(b, k) for k in debt_cols], axis=1).sum(axis=1, min_count=0) if len(b) else pd.Series(dtype=float)
     out["debt"] = debt.reindex(years)
+    out["period_end"] = pd.concat([t["_period_end"] for t in (c, p, b) if len(t)], axis=1).max(axis=1).reindex(years) \
+        if any(len(t) for t in (c, p, b)) else pd.NaT
     out["cash"] = _col(b, "MONETARYFUNDS").reindex(years)
     notices = []
     for t in (c, p, b):
@@ -135,21 +139,28 @@ def _hk_items(df: pd.DataFrame) -> pd.DataFrame:
     if df is None or df.empty:
         return pd.DataFrame()
     d = df.copy()
-    d["fiscal_year"] = pd.to_datetime(d["REPORT_DATE"], errors="coerce").dt.year
-    d = d.dropna(subset=["fiscal_year"])
-    d["fiscal_year"] = d["fiscal_year"].astype(int)
+    d["_period_end"] = pd.to_datetime(d["REPORT_DATE"], errors="coerce")
+    d = d.dropna(subset=["_period_end"])
+    d["fiscal_year"] = d["_period_end"].dt.year.astype(int)
     d["AMOUNT"] = pd.to_numeric(d["AMOUNT"], errors="coerce")
-    return d.pivot_table(index="fiscal_year", columns="STD_ITEM_NAME", values="AMOUNT", aggfunc="first")
+    table = d.pivot_table(index="fiscal_year", columns="STD_ITEM_NAME", values="AMOUNT", aggfunc="first")
+    table["_period_end"] = d.groupby("fiscal_year")["_period_end"].max()
+    return table
 
 
-def _sum_items(table: pd.DataFrame, names: list, years: list, absolute: bool = False) -> pd.Series:
+def _sum_items(table: pd.DataFrame, names: list, years: list, absolute: bool = False,
+               zero_if_absent: bool = False) -> pd.Series:
+    """几个科目相加。zero_if_absent=True 时，表里有这一年但科目都没有，按 0（例如没有借款）。"""
+    if table.empty:
+        return pd.Series([float("nan")] * len(years), index=years)
     cols = [table[n] for n in names if n in table.columns]
     if not cols:
-        return pd.Series([float("nan")] * len(years), index=years)
+        base = pd.Series(0.0 if zero_if_absent else float("nan"), index=table.index)
+        return base.reindex(years)
     s = pd.concat(cols, axis=1)
     if absolute:
         s = s.abs()
-    return s.sum(axis=1, min_count=1).reindex(years)
+    return s.sum(axis=1, min_count=0 if zero_if_absent else 1).reindex(years)
 
 
 def parse_hk_statements(cash: pd.DataFrame, profit: pd.DataFrame, balance: pd.DataFrame) -> pd.DataFrame:
@@ -161,8 +172,11 @@ def parse_hk_statements(cash: pd.DataFrame, profit: pd.DataFrame, balance: pd.Da
     out["ocf"] = _sum_items(c, ["经营业务现金净额"], years)
     out["capex"] = _sum_items(c, ["购建固定资产", "购建无形资产及其他资产"], years, absolute=True)
     out["net_profit"] = _sum_items(p, ["股东应占溢利"], years)
-    out["debt"] = _sum_items(b, ["短期贷款", "长期贷款"], years)
+    # 有息负债：银行借款 + 非流动的应付票据（港股公司发行的票据、债券多记在这里）
+    out["debt"] = _sum_items(b, ["短期贷款", "长期贷款", "应付票据(非流动)"], years, zero_if_absent=True)
     out["cash"] = _sum_items(b, ["现金及等价物", "短期存款"], years)
+    ends = [t["_period_end"] for t in (c, p, b) if not t.empty]
+    out["period_end"] = pd.concat(ends, axis=1).max(axis=1).reindex(years) if ends else pd.NaT
     out["available_date"] = pd.NaT
     out["statement_type"] = "unknown"
     return out.reset_index()

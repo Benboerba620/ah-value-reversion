@@ -106,10 +106,20 @@ def ctx_for(src):
     return RuleContext(SourceChain([], sources=[src]), copy.deepcopy(load().rules), AS_OF)
 
 
-def test_valuation_any_skips_profile_when_not_needed():
-    src = Fake(val(0.9), val(30, lo=10, hi=20))
+def test_cyclical_in_any_mode_uses_pb_only():
+    # 周期股在 any 模式下也只看 PB：PE 的分位不能参与，回放用的指标也只有 PB
+    src = Fake(val(1.5), val(5, lo=10, hi=20), industry="原材料/钢铁")
     res = load_rule("valuation").evaluate(ctx_for(src), "600000.SH")
-    assert res.passed is True and src.profile_calls == 0
+    assert res.metrics["metrics_used"] == ["pb"] and res.metrics["cyclical"] is True
+    assert res.passed is False            # PB 在中间，虽然 PE 很低也不算
+    src2 = Fake(val(1.5), val(5, lo=10, hi=20), industry="可选消费/家电")
+    assert load_rule("valuation").evaluate(ctx_for(src2), "600000.SH").passed is True
+
+
+def test_negative_pb_not_cheap():
+    src = Fake(val(-0.5), val(30, lo=10, hi=20))
+    res = load_rule("valuation").evaluate(ctx_for(src), "600000.SH")
+    assert res.passed is not True and "净资产为负" in res.summary
 
 
 def test_cyclical_uses_pb_only_in_all_mode():

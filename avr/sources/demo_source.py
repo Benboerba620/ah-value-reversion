@@ -109,6 +109,7 @@ def _generate(symbol: str) -> Dict[str, Any]:
 
 class Source(DataSource):
     name = "demo"
+    cacheable = False
 
     def __init__(self) -> None:
         self._cache: Dict[str, Dict[str, Any]] = {}

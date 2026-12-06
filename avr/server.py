@@ -10,6 +10,8 @@ from __future__ import annotations
 import json
 import mimetypes
 import sys
+import threading
+import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any, Optional, Tuple
@@ -19,6 +21,9 @@ from .config import Config
 from .symbols import normalize
 
 WEB_DIR = Path(__file__).resolve().parent.parent / "web"
+# 常用类型写死：Windows 会用注册表覆盖 mimetypes，可能把 .js 认成 text/plain，浏览器就不执行脚本
+TYPES = {".html": "text/html", ".js": "application/javascript", ".css": "text/css",
+         ".json": "application/json", ".png": "image/png", ".svg": "image/svg+xml", ".txt": "text/plain"}
 
 
 def result_dir(cfg: Config, demo: bool) -> Tuple[Path, str]:
@@ -39,7 +44,14 @@ def result_dir(cfg: Config, demo: bool) -> Tuple[Path, str]:
     return demo_dir, "demo"
 
 
-def make_handler(cfg: Config, data_dir: Path, mode: str):
+def make_handler(cfg: Config, demo: bool):
+    def current() -> Tuple[Path, str]:
+        # 每次请求重新判断：看板开着时跑完 run，刷新页面就能看到真实结果
+        live = cfg.data_dir / "out"
+        if not demo and (live / "run.json").exists():
+            return live, "live"
+        return cfg.data_dir / "demo_out", "demo"
+
     class Handler(BaseHTTPRequestHandler):
         server_version = "avr"
 
@@ -64,7 +76,7 @@ def make_handler(cfg: Config, data_dir: Path, mode: str):
             if not path.is_file():
                 self._json(404, {"error": "找不到"})
                 return
-            ctype = ctype or (mimetypes.guess_type(str(path))[0] or "application/octet-stream")
+            ctype = ctype or TYPES.get(path.suffix.lower()) or mimetypes.guess_type(str(path))[0] or "application/octet-stream"
             if ctype.startswith("text/") or ctype in ("application/javascript", "application/json"):
                 ctype += "; charset=utf-8"
             self._send(200, path.read_bytes(), ctype)
@@ -84,6 +96,7 @@ def make_handler(cfg: Config, data_dir: Path, mode: str):
 
         def _route(self) -> None:
             path = unquote(urlparse(self.path).path)
+            data_dir, mode = current()
             if path == "/api/run":
                 f = data_dir / "run.json"
                 if not f.exists():
@@ -122,13 +135,13 @@ def make_handler(cfg: Config, data_dir: Path, mode: str):
 
 
 def make_server(cfg: Config, host: str, port: int, demo: bool = False) -> ThreadingHTTPServer:
-    data_dir, mode = result_dir(cfg, demo)
-    httpd = ThreadingHTTPServer((host, port), make_handler(cfg, data_dir, mode))
+    data_dir, mode = result_dir(cfg, demo)  # 需要时先生成演示结果
+    httpd = ThreadingHTTPServer((host, port), make_handler(cfg, demo))
     httpd.avr_data_dir, httpd.avr_mode = data_dir, mode  # type: ignore[attr-defined]
     return httpd
 
 
-def serve(cfg: Config, host: str, port: int, demo: bool = False) -> None:
+def serve(cfg: Config, host: str, port: int, demo: bool = False, open_browser: bool = False) -> None:
     try:
         httpd = make_server(cfg, host, port, demo)
     except OSError as exc:
@@ -138,6 +151,8 @@ def serve(cfg: Config, host: str, port: int, demo: bool = False) -> None:
     label = "演示数据（虚构）" if mode == "demo" else "真实数据"
     print(f"看板已启动：http://{host}:{port}/   正在显示：{label}（{data_dir}）")
     print("按 Ctrl+C 停止")
+    if open_browser:  # 服务起来以后再开浏览器，避免先看到「连不上」
+        threading.Timer(0.5, webbrowser.open, args=(f"http://{host}:{port}/",)).start()
     try:
         httpd.serve_forever()
     except KeyboardInterrupt:

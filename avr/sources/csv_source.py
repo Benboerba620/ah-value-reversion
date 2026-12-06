@@ -27,6 +27,7 @@ DEFAULT_ROOT = Path(__file__).resolve().parents[2] / "data" / "custom"
 
 class Source(DataSource):
     name = "csv"
+    cacheable = False  # 本地文件每次直接读，改了马上生效
 
     def __init__(self, root: Optional[Path] = None):
         self.root = Path(root) if root else DEFAULT_ROOT
@@ -55,12 +56,12 @@ class Source(DataSource):
         return df
 
     def profile(self, symbol: str) -> Dict[str, Any]:
-        df = self._read("profile.csv")
+        df = self._read("profile.csv").fillna("")
         want = normalize(symbol).symbol
         for _, row in df.iterrows():
             try:
                 if normalize(str(row["symbol"])).symbol == want:
-                    return {"name": row.get("name", ""), "industry": row.get("industry", "")}
+                    return {"name": str(row.get("name", "") or ""), "industry": str(row.get("industry", "") or "")}
             except ValueError:
                 continue
         raise NoData()

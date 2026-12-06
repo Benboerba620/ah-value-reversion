@@ -114,6 +114,7 @@ def test_parse_a_statements():
     assert row["cash"] == pytest.approx(85247150000.0)
     assert row["statement_type"] == "general"
     assert row["available_date"] == pd.Timestamp("2026-03-31")
+    assert row["period_end"] == pd.Timestamp("2025-12-31")
 
 
 def test_parse_hk_statements():
@@ -123,7 +124,8 @@ def test_parse_hk_statements():
     assert row["ocf"] == pytest.approx(303052000000)
     assert row["capex"] == pytest.approx(87482000000 + 25393000000)
     assert row["net_profit"] == pytest.approx(224842000000)
-    assert row["debt"] == pytest.approx(42618000000 + 208369000000)
+    assert row["debt"] == pytest.approx(42618000000 + 208369000000 + 126204000000)  # 借款 + 非流动应付票据
+    assert row["period_end"] == pd.Timestamp("2025-12-31")
     assert row["cash"] == pytest.approx(141041000000 + 236801000000)
     assert pd.isna(row["available_date"])
 

@@ -46,7 +46,6 @@ class Cache:
     def __init__(self, root: Path, hours: Dict[str, float]):
         self.root = Path(root)
         self.hours = hours
-        self._lock = threading.Lock()
 
     def _path(self, capability: str, key: str) -> Path:
         safe = "".join(ch if ch.isalnum() or ch in "._-" else "_" for ch in key)
@@ -104,18 +103,25 @@ class SourceChain:
         self._lock = threading.Lock()
 
     def get(self, capability: str, *args: str) -> Any:
+        """按 settings.yaml 的顺序逐个数据源取。
+
+        缓存按数据源分开存：排在前面的数据源永远先被问到，不会被后面数据源的缓存挡住。
+        本地数据源（csv、demo，cacheable = False）每次直接读，改了文件马上生效。
+        """
         if capability not in CAPABILITIES:
             raise ValueError(f"不认识的数据类型 {capability}")
         key = "_".join(args)
-        if self.cache:
-            hit = self.cache.get(capability, key)
-            if hit is not None:
-                self._count(hit[1])
-                return hit[0]
         reasons = []
         for src in self.sources:
             if not _implements(src, capability):
                 continue
+            use_cache = self.cache is not None and getattr(src, "cacheable", True)
+            ckey = f"{src.name}__{key}"
+            if use_cache:
+                hit = self.cache.get(capability, ckey)
+                if hit is not None:
+                    self._count(src.name)
+                    return hit[0]
             try:
                 raw = getattr(src, capability)(*args)
                 data = clean(capability, raw, src.name)
@@ -134,8 +140,8 @@ class SourceChain:
             if isinstance(data, dict) and not (data.get("name") or data.get("industry")):
                 reasons.append(f"{src.name}: 返回空资料")
                 continue
-            if self.cache:
-                self.cache.put(capability, key, data, src.name)
+            if use_cache:
+                self.cache.put(capability, ckey, data, src.name)
             self._count(src.name)
             return data
         if not reasons:

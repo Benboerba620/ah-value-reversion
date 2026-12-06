@@ -34,16 +34,13 @@ def evaluate(ctx: RuleContext, symbol: str) -> RuleResult:
     configured = list(p["metrics"])
     views = views_for(ctx, symbol, configured)
 
-    # 只有「是不是周期股」会改变结论时才去查行业，省一次下载
     def verdict(ms: List[str]) -> Optional[float]:
         return combine([views[m] for m in ms], p["mode"])
 
-    full, pb_only = verdict(configured), verdict(used_metrics(configured, True))
     thr = p["max_percentile"]
-    same = (full is None and pb_only is None) or (
-        full is not None and pb_only is not None and (full <= thr) == (pb_only <= thr))
+    # 同时配了 PB 和别的指标时，要先知道是不是周期股（周期股只看 PB）。行业资料下一步也要用，有缓存。
     cyclical: Optional[bool] = False
-    if "pb" in configured and len(configured) > 1 and not same:
+    if "pb" in configured and len(configured) > 1:
         cyclical = ctx.is_cyclical(symbol)
     metrics_used = used_metrics(configured, cyclical)
     pct = verdict(metrics_used)
@@ -57,6 +54,8 @@ def evaluate(ctx: RuleContext, symbol: str) -> RuleResult:
             parts.append(f"{METRIC_NAMES[m]}：{v.note}")
     if cyclical:
         parts.append("周期股，只看 PB")
+    elif cyclical is None and "pb" in configured and len(configured) > 1:
+        parts.append("取不到行业，按非周期股处理")
     metrics = {
         "percentile": pct,
         "metrics_used": metrics_used,

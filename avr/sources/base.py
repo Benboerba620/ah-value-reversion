@@ -19,13 +19,15 @@
                                net_profit      归属母公司股东的净利润
                                debt            有息负债合计
                                cash            现金及等价物
-                               缺的数字留空（NaN），不要填 0。
+                               可选列 period_end 财年结束日（如港股 3 月 31 日结束的财年）；没有就按 12 月 31 日算
+                               缺的数字留空（NaN），不要填 0。有资产负债表但确实没有借款时，debt 填 0。
   profile(symbol)           -> dict: name（名称）, industry（行业名称，文字）
 
 取不到数据时抛 NoData（或返回空表），程序会换下一个数据源。
 """
 from __future__ import annotations
 
+import re
 from typing import Any, Dict
 
 import pandas as pd
@@ -37,6 +39,7 @@ class NoData(Exception):
 
 class DataSource:
     name = "base"
+    cacheable = True  # 联网的数据源结果写进 data/cache/；本地文件类数据源设为 False
 
     def universe(self, index_code: str) -> pd.DataFrame:
         raise NotImplementedError
@@ -70,6 +73,8 @@ NUMERIC = {
     "financials": ["ocf", "capex", "net_profit", "debt", "cash"],
 }
 
+OPTIONAL = {"financials": ["period_end"]}
+
 STATEMENT_TYPES = {"general", "bank", "insurance", "securities", "unknown"}
 
 
@@ -91,7 +96,8 @@ def clean(capability: str, data: Any, source_name: str) -> Any:
     missing = [c for c in need if c not in data.columns]
     if missing:
         raise BadData(f"{source_name}.{capability} 少了这些列：{missing}（约定见 avr/sources/base.py）")
-    df = data[need].copy()
+    extra = [c for c in OPTIONAL.get(capability, []) if c in data.columns]
+    df = data[need + extra].copy()
     if capability in ("valuation", "price"):
         df["date"] = pd.to_datetime(df["date"], errors="coerce")
         df = df.dropna(subset=["date"])
@@ -110,6 +116,8 @@ def clean(capability: str, data: Any, source_name: str) -> Any:
         df = df.dropna(subset=["fiscal_year"])
         df["fiscal_year"] = df["fiscal_year"].astype(int)
         df["available_date"] = pd.to_datetime(df["available_date"], errors="coerce")
+        if "period_end" in df.columns:
+            df["period_end"] = pd.to_datetime(df["period_end"], errors="coerce")
         df["statement_type"] = df["statement_type"].fillna("unknown").astype(str)
         bad = set(df["statement_type"]) - STATEMENT_TYPES
         if bad:
@@ -119,6 +127,8 @@ def clean(capability: str, data: Any, source_name: str) -> Any:
         from ..symbols import normalize
 
         df["symbol"] = [normalize(s).symbol for s in df["symbol"]]
-        df["name"] = df["name"].fillna("").astype(str)
+        # 有些名单把中文简称补了空格（如「五 粮 液」），去掉汉字之间的空格
+        df["name"] = [re.sub(r"(?<=[\u4e00-\u9fff])\s+(?=[\u4e00-\u9fff])", "", str(n)).strip()
+                      for n in df["name"].fillna("")]
         df = df.drop_duplicates("symbol").reset_index(drop=True)
     return df

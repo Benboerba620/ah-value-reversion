@@ -1,7 +1,7 @@
 """命令行入口：python -m avr <命令>
 
   demo     用虚构数据生成一份演示结果（不联网，几秒钟）
-  run      用真实数据跑一遍筛选和回放（第一次约 10~15 分钟，之后有缓存会快很多）
+  run      用真实数据跑一遍筛选和回放（第一次约 15~20 分钟，之后有缓存会快很多）
   serve    打开看板网页（默认 http://127.0.0.1:8765）
   check    检查配置、原因卡和数据源有没有写错
   probe    看某只股票能取到哪些数据，用来测试新数据源，例如 python -m avr probe 600519
@@ -11,7 +11,6 @@ from __future__ import annotations
 import argparse
 import copy
 import sys
-import webbrowser
 
 from . import __version__
 
@@ -53,7 +52,7 @@ def cmd_run(args) -> int:
     cfg = _load_cfg()
     try:
         run(cfg, symbols=args.symbols or None, limit=args.limit)
-    except RuntimeError as exc:
+    except (RuntimeError, ValueError) as exc:
         print(f"没跑成：{exc}", file=sys.stderr)
         return 1
     print("完成。打开看板：python -m avr serve")
@@ -66,10 +65,7 @@ def cmd_serve(args) -> int:
     cfg = _load_cfg()
     host = args.host or cfg.settings["server"]["host"]
     port = args.port or cfg.settings["server"]["port"]
-    url = f"http://{host}:{port}/"
-    if args.open:
-        webbrowser.open(url)
-    serve(cfg, host, port, demo=args.demo)
+    serve(cfg, host, port, demo=args.demo, open_browser=args.open)
     return 0
 
 
@@ -99,7 +95,11 @@ def cmd_probe(args) -> int:
     from .symbols import normalize
 
     cfg = _load_cfg()
-    sym = normalize(args.symbol).symbol
+    try:
+        sym = normalize(args.symbol).symbol
+    except ValueError as exc:
+        print(str(exc), file=sys.stderr)
+        return 1
     chain = SourceChain(cfg.settings["sources"], None if args.no_cache else Cache(cfg.data_dir / "cache", cfg.settings["cache_hours"]))
     print(f"{sym}，数据源顺序：{' → '.join(cfg.settings['sources'])}")
     jobs = [("profile", (sym,)), ("valuation", (sym, "pb")), ("valuation", (sym, "pe_ttm")),

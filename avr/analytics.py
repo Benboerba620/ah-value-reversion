@@ -42,10 +42,10 @@ def metric_view(df: pd.DataFrame, metric: str, as_of: pd.Timestamp,
     if (as_of - last["date"]).days > STALE_DAYS:
         return MetricView(metric, False, f"最新估值停在 {last['date']:%Y-%m-%d}，数据过旧")
     cur = float(last["value"])
-    if metric == "pe_ttm":
-        if cur <= 0:
-            return MetricView(metric, False, "当前亏损，PE 没有意义", value=cur, date=last["date"])
-        hist = hist[hist["value"] > 0]
+    if cur <= 0:
+        note = "当前亏损，PE 没有意义" if metric == "pe_ttm" else "净资产为负，PB 没有意义"
+        return MetricView(metric, False, note, value=cur, date=last["date"])
+    hist = hist[hist["value"] > 0]  # 亏损或资不抵债时期的估值没有可比性
     first_date = hist["date"].iloc[0]
     years = (as_of - first_date).days / 365.25
     if years < min_history_years:
@@ -85,22 +85,25 @@ def percentile_path(df: pd.DataFrame, metric: str, lookback_years: float,
     cols = ["date", "value", "percentile", "median", "p10", "p90"]
     if df is None or df.empty:
         return pd.DataFrame(columns=cols)
-    d = df.sort_values("date").reset_index(drop=True)
-    if metric == "pe_ttm":
-        d = d[d["value"] > 0].reset_index(drop=True)
+    full = df.sort_values("date").reset_index(drop=True)
+    # 估值 ≤ 0（亏损、资不抵债）的点不参与历史比较，当天的分位记为空，回放里就不会沿用之前的分位
+    d = full[full["value"] > 0].reset_index(drop=True)
     dates = d["date"].to_numpy()
     vals = d["value"].to_numpy(dtype=float)
-    if len(d) == 0:
-        return pd.DataFrame(columns=cols)
-    first = d["date"].iloc[0]
     out = []
     lb = pd.DateOffset(years=int(lookback_years))
-    for i in range(len(d)):
-        t = d["date"].iloc[i]
+    first = d["date"].iloc[0] if len(d) else None
+    pos = 0
+    for t, v in zip(full["date"], full["value"].to_numpy(dtype=float)):
+        if v > 0:
+            i = pos
+            pos += 1
+        else:
+            i = None
         if start is not None and t < start:
             continue
-        row = {"date": t, "value": vals[i], "percentile": np.nan, "median": np.nan, "p10": np.nan, "p90": np.nan}
-        if (t - first).days / 365.25 >= min_history_years:
+        row = {"date": t, "value": v, "percentile": np.nan, "median": np.nan, "p10": np.nan, "p90": np.nan}
+        if i is not None and (t - first).days / 365.25 >= min_history_years:
             lo = np.searchsorted(dates, np.datetime64(t - lb), side="right")
             w = vals[lo:i + 1]
             row.update(percentile=float((w <= vals[i]).mean() * 100), median=float(np.median(w)),
@@ -126,13 +129,22 @@ class CashView:
         return dict(self.__dict__)
 
 
+def availability_dates(fin: pd.DataFrame, lag_days: int) -> pd.Series:
+    """每份年报对外可用的日期：有公告日用公告日；没有的按财年结束日 + lag_days 估。
+
+    财年结束日优先用 period_end 列（港股有 3 月、6 月结束的财年），没有就按当年 12 月 31 日。
+    """
+    year_end = pd.to_datetime(fin["fiscal_year"].astype(str) + "-12-31")
+    if "period_end" in fin.columns:
+        year_end = pd.to_datetime(fin["period_end"], errors="coerce").fillna(year_end)
+    return fin["available_date"].where(fin["available_date"].notna(), year_end + pd.Timedelta(days=lag_days))
+
+
 def available_financials(fin: pd.DataFrame, as_of: pd.Timestamp, lag_days: int) -> pd.DataFrame:
-    """as_of 这天已经公布的年报。没有公告日的，按财年末 + lag_days 估。"""
+    """as_of 这天已经公布的年报。"""
     if fin is None or fin.empty:
         return pd.DataFrame(columns=fin.columns if fin is not None else [])
-    year_end = pd.to_datetime(fin["fiscal_year"].astype(str) + "-12-31")
-    avail = fin["available_date"].where(fin["available_date"].notna(), year_end + pd.Timedelta(days=lag_days))
-    return fin[avail <= as_of].sort_values("fiscal_year")
+    return fin[availability_dates(fin, lag_days) <= as_of].sort_values("fiscal_year")
 
 
 def _num(x: Any) -> Optional[float]:
@@ -166,8 +178,10 @@ def cash_view(fin: pd.DataFrame, params: Dict[str, Any], as_of: pd.Timestamp, la
     fcf_pos = int((fcf > 0).sum())
     profit_sum = float(np_.sum())
     ratio = float(fcf.sum() / profit_sum) if profit_sum > 0 else None
-    debt = _num(last["debt"].iloc[-1]) or 0.0
-    cash = _num(last["cash"].iloc[-1]) or 0.0
+    debt = _num(last["debt"].iloc[-1])
+    if debt is None:
+        return CashView(False, None, f"{latest_year} 年的有息负债数据缺失，算不出净负债")
+    cash = _num(last["cash"].iloc[-1]) or 0.0  # 现金缺失按 0 算：只会让净负债偏高，不会放过坏公司
     net_debt = debt - cash
     latest_ocf = float(ocf[-1])
     if net_debt <= 0:

@@ -45,7 +45,7 @@ def _to_date(v: Any) -> Optional[dt.date]:
 def parse_card(text: str, filename: str = "", today: Optional[dt.date] = None) -> Tuple[Optional[Dict[str, Any]], List[str]]:
     """解析一张卡。返回 (卡片, 问题列表)；有问题时卡片为 None。today 用来判断卡片是否过期。"""
     errors: List[str] = []
-    m = _FRONT.match(text.replace("\r\n", "\n"))
+    m = _FRONT.match(text.lstrip("\ufeff").replace("\r\n", "\n"))
     if not m:
         return None, [f"{filename}: 开头要有 --- 包起来的字段区"]
     try:
@@ -107,7 +107,7 @@ def load_cards(folder: Path, today: Optional[dt.date] = None) -> Tuple[Dict[str,
     for path in sorted(folder.glob("*.md")):
         if path.name.startswith("_") or path.name.upper() == "README.MD":
             continue
-        card, errs = parse_card(path.read_text(encoding="utf-8"), path.name, today)
+        card, errs = parse_card(path.read_text(encoding="utf-8-sig"), path.name, today)
         if errs:
             problems.extend(errs)
         elif card:

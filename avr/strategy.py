@@ -13,13 +13,18 @@ from typing import Any, Dict, List, Optional
 import numpy as np
 import pandas as pd
 
-from .analytics import cash_view, percentile_path
+from .analytics import availability_dates, cash_view, percentile_path
 
 
 def combined_percentile_series(val: Dict[str, pd.DataFrame], metrics: List[str], mode: str,
                                lookback_years: float, min_history_years: float,
-                               start: pd.Timestamp, stale_days: int = 30) -> pd.DataFrame:
-    """每个估值观测日的合成分位（any 取最低，all 取最高）。返回列 date, percentile。"""
+                               start: pd.Timestamp, stale_days: int = 30,
+                               on_dates: Optional[pd.Series] = None) -> pd.DataFrame:
+    """合成分位（any 取最低，all 取最高）。返回列 date, percentile。
+
+    on_dates 给定时（例如交易日），就在这些日期上算：每个指标取当天能看到的最新观测，
+    超过 stale_days 没更新的指标当作没有。不给时用各指标观测日的并集。
+    """
     paths = []
     for m in metrics:
         df = val.get(m)
@@ -32,7 +37,10 @@ def combined_percentile_series(val: Dict[str, pd.DataFrame], metrics: List[str],
         paths.append(p.rename(columns={"percentile": m}))
     if not paths:
         return pd.DataFrame(columns=["date", "percentile"])
-    dates = sorted(set().union(*[set(p["date"]) for p in paths]))
+    if on_dates is not None:
+        dates = sorted(set(pd.to_datetime(pd.Series(on_dates))))
+    else:
+        dates = sorted(set().union(*[set(p["date"]) for p in paths]))
     grid = pd.DataFrame({"date": pd.to_datetime(dates).astype("datetime64[ns]")})
     for p in paths:
         p = p.sort_values("date").copy()
@@ -57,8 +65,7 @@ def _cash_state_by_year(fin: Optional[pd.DataFrame], params: Dict[str, Any], lag
     """每个交易日当时能看到的年报下，现金流规则过不过（年报只在公布日变化，所以按公布日分段算）。"""
     if fin is None or fin.empty:
         return [None] * len(dates)
-    year_end = pd.to_datetime(fin["fiscal_year"].astype(str) + "-12-31")
-    avail = fin["available_date"].where(fin["available_date"].notna(), year_end + pd.Timedelta(days=lag))
+    avail = availability_dates(fin, lag)
     change_points = sorted(set(avail.dropna()))
     cache: Dict[tuple, Optional[bool]] = {}
     out: List[Optional[bool]] = []

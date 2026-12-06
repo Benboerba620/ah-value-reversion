@@ -116,7 +116,8 @@ def _detail(ctx: RuleContext, rec: Dict[str, Any], rules: Dict[str, Any]) -> Dic
     g = rules["grid"]
     start = price["date"].iloc[-1] - pd.DateOffset(years=g["replay_years"])
     comb = combined_percentile_series({m: val.get(m) for m in used}, used, vp["mode"],
-                                      vp["lookback_years"], vp["min_history_years"], start)
+                                      vp["lookback_years"], vp["min_history_years"], start,
+                                      on_dates=price.loc[price["date"] >= start, "date"])
     rp = replay(price, comb, fin, rules, require_cashflow="cashflow" in rules["pipeline"])
     out["replay"] = rp
     out["combined_percentile"] = comb[comb["date"] >= start].to_dict(orient="records")
