@@ -1,3 +1,4 @@
+import pytest
 import numpy as np
 import pandas as pd
 
@@ -117,3 +118,47 @@ def test_available_financials_respects_dates_and_lag():
     hk = fin_frame([1] * 5, [0] * 5, [1] * 5, avail=False)  # 没有公告日：年末 + 120 天
     assert available_financials(hk, pd.Timestamp("2024-04-28"), 120)["fiscal_year"].max() == 2022
     assert available_financials(hk, pd.Timestamp("2024-04-29"), 120)["fiscal_year"].max() == 2023
+
+
+def _fin_roic(**over):
+    row = {"fiscal_year": 2024, "available_date": pd.Timestamp("2025-03-31"), "statement_type": "general",
+           "ocf": 1, "capex": 0, "net_profit": 1, "debt": 400.0, "cash": 0,
+           "pretax_profit": 100.0, "interest_expense": 20.0, "income_tax": 25.0, "equity": 600.0}
+    row.update(over)
+    return pd.DataFrame([row])
+
+
+def test_roic_formula():
+    from avr.analytics import roic_by_year
+    r = roic_by_year(_fin_roic())[0]
+    # (100 + 20) × (1 − 25%) ÷ (600 + 400) = 9%
+    assert r["roic"] == pytest.approx(9.0)
+
+
+def test_roic_skips_banks_missing_and_negative_capital():
+    from avr.analytics import roic_by_year
+    assert roic_by_year(_fin_roic(statement_type="bank")) == []
+    assert roic_by_year(_fin_roic(equity=float("nan"))) == []
+    assert roic_by_year(_fin_roic(equity=-500.0)) == []
+    assert roic_by_year(_fin_roic().drop(columns=["equity"])) == []
+    # 税前亏损：不扣税，ROIC 为负
+    assert roic_by_year(_fin_roic(pretax_profit=-50.0, income_tax=5.0))[0]["roic"] == pytest.approx(-3.0)
+
+
+def test_roic_view_uses_only_published_reports():
+    from avr.analytics import roic_view
+    fin = _fin_roic()
+    assert roic_view(fin, pd.Timestamp("2025-03-01"), 120) is None
+    assert roic_view(fin, pd.Timestamp("2025-04-01"), 120)["fiscal_year"] == 2024
+
+
+def test_roic_bank_with_untyped_old_years_and_stale_years():
+    from avr.analytics import roic_by_year, roic_view
+    old = _fin_roic(fiscal_year=2008, statement_type="unknown", available_date=pd.Timestamp("2009-04-01"))
+    new = _fin_roic(statement_type="bank")
+    fin = pd.concat([old, new], ignore_index=True)
+    assert roic_by_year(fin) == []
+    assert roic_view(fin, pd.Timestamp("2025-06-01"), 120) is None
+    # 最新一年缺股东权益：不拿更早的年份充数
+    fin2 = pd.concat([old, _fin_roic(equity=float("nan"))], ignore_index=True)
+    assert roic_view(fin2, pd.Timestamp("2025-06-01"), 120) is None

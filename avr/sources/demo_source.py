@@ -33,6 +33,8 @@ COMPANIES: List[tuple] = [
     ("99904.HK", "演示零售", "零售", "expensive", 24),
 ]
 _BY_SYMBOL = {c[0]: c for c in COMPANIES}
+# 个别公司的净资产收益率（不写的随机取 13%~17%）。让 PE-ROIC 四象限图的四个角都有公司
+ROE = {"699003.SH": 0.06, "699006.SH": 0.26, "99904.HK": 0.05, "99903.HK": 0.09}
 
 
 def _generate(symbol: str) -> Dict[str, Any]:
@@ -65,7 +67,8 @@ def _generate(symbol: str) -> Dict[str, Any]:
         roe = 0.11 + 0.09 * np.sin(2 * np.pi * t / period + phase)
         roe[-tail:] = roe[-tail:] * (1 - ramp) + 0.025 * ramp   # 周期底部：利润很薄，PE 反而高
     else:
-        roe = np.full(n, 0.13 + rng.rand() * 0.04)
+        r0 = 0.13 + rng.rand() * 0.04
+        roe = np.full(n, ROE.get(symbol, r0))
     roe = np.clip(roe, 0.01, None)
     eps = roe * bvps
     pe = close / eps
@@ -99,9 +102,12 @@ def _generate(symbol: str) -> Dict[str, Any]:
         debt = np_y * (1.5 if kind == "cheap_badcash" else 0.8)
         cash = np_y * (0.4 if kind == "cheap_badcash" else 2.0)
         avail = pd.Timestamp(f"{y + 1}-03-31") if symbol.endswith((".SH", ".SZ")) else pd.NaT
+        pretax = np_y / 0.8          # 有效税率 20%
         rows.append({"fiscal_year": y, "available_date": avail,
                      "statement_type": "bank" if kind == "cheap_bank" else "general",
-                     "ocf": ocf, "capex": capex, "net_profit": np_y, "debt": debt, "cash": cash})
+                     "ocf": ocf, "capex": capex, "net_profit": np_y, "debt": debt, "cash": cash,
+                     "pretax_profit": pretax, "interest_expense": debt * 0.04, "income_tax": pretax * 0.2,
+                     "equity": float(bvps[mask][-1] * shares * 1.05)})
     fin = pd.DataFrame(rows)
     return {"price": price, "valuation": val, "financials": fin,
             "profile": {"name": name, "industry": industry}}

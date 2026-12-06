@@ -40,6 +40,11 @@ class FetchError(Exception):
     """所有数据源都取不到。message 里列出每个数据源的原因。"""
 
 
+# 缓存格式版本：某类数据新增了字段就把它加 1，旧缓存会自动作废、重新下载。
+# financials 2：加了 ROIC 要用的税前利润、利息、所得税、股东权益。
+SCHEMA = {"financials": 2}
+
+
 class Cache:
     """data/cache/ 下的 JSON 缓存。每个文件一份数据，删掉就会重新下载。"""
 
@@ -62,12 +67,15 @@ class Cache:
         age_h = (time.time() - payload.get("saved_at", 0)) / 3600
         if age_h > float(self.hours.get(capability, 24)):
             return None
+        if payload.get("schema", 1) != SCHEMA.get(capability, 1):
+            return None
         return _decode(capability, payload.get("data")), payload.get("source", "?")
 
     def put(self, capability: str, key: str, data: Any, source: str) -> None:
         path = self._path(capability, key)
         path.parent.mkdir(parents=True, exist_ok=True)
-        payload = {"saved_at": time.time(), "source": source, "data": _encode(data)}
+        payload = {"saved_at": time.time(), "source": source, "schema": SCHEMA.get(capability, 1),
+                   "data": _encode(data)}
         fd, tmp = tempfile.mkstemp(dir=str(path.parent), suffix=".tmp")
         with os.fdopen(fd, "w", encoding="utf-8") as fh:
             json.dump(payload, fh, ensure_ascii=False)
@@ -89,6 +97,8 @@ def _decode(capability: str, data: Any) -> Any:
     if isinstance(data, dict) and "__frame__" in data:
         df = pd.DataFrame(data["__frame__"])
         return clean(capability, df, "cache")
+    if capability == "profile" and isinstance(data, dict):
+        return clean(capability, data, "cache")  # 旧缓存里的名称也按现在的规则整理
     return data
 
 

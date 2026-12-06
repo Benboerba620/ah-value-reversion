@@ -58,11 +58,16 @@ RULES_SCHEMA: Dict[str, Any] = {
         "cooldown_days": ("int", 0, 3650),
         "report_lag_days": ("int", 0, 730),
     },
+    "charts": {
+        "quadrant_pe": ("num_or_null", 0.1, 10000),
+        "quadrant_roic": ("num", -100, 100),
+    },
 }
 
 SETTINGS_SCHEMA: Dict[str, Any] = {
     "universe": ("list",),
     "sources": ("str_list",),
+    "sample": ("str_list",),
     "cache_hours": {
         "universe": ("num", 0, 100000),
         "valuation": ("num", 0, 100000),

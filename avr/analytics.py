@@ -23,6 +23,8 @@ class MetricView:
     p90: Optional[float] = None
     robust_z: Optional[float] = None    # (当前 − 中位数) ÷ (1.4826 × 中位数绝对偏差)
     history_years: Optional[float] = None
+    low: Optional[float] = None         # 比较窗口里的最低值和最高值（看板画区间用）
+    high: Optional[float] = None
 
     def to_dict(self) -> Dict[str, Any]:
         d = dict(self.__dict__)
@@ -58,7 +60,8 @@ def metric_view(df: pd.DataFrame, metric: str, as_of: pd.Timestamp,
     rz = (cur - med) / (1.4826 * mad) if mad > 0 else None
     return MetricView(metric, True, "", cur, last["date"], round(pct, 2), med,
                       float(np.percentile(window, 10)), float(np.percentile(window, 90)),
-                      round(rz, 2) if rz is not None else None, round(min(years, lookback_years), 2))
+                      round(rz, 2) if rz is not None else None, round(min(years, lookback_years), 2),
+                      float(window.min()), float(window.max()))
 
 
 def combine(views: List[MetricView], mode: str) -> Optional[float]:
@@ -205,3 +208,51 @@ def cash_view(fin: pd.DataFrame, params: Dict[str, Any], as_of: pd.Timestamp, la
     ]
     passed = all(c["ok"] for c in checks)
     return CashView(True, passed, "", checks, years, ratio, nd_ratio, latest_year)
+
+
+NOT_GENERAL = {"bank", "insurance", "securities"}
+
+
+def roic_by_year(fin: pd.DataFrame) -> List[Dict[str, Any]]:
+    """每个财年的 ROIC（只给看板画图用，不参与筛选）。
+
+    ROIC = 税后经营利润 ÷ 投入资本
+      税后经营利润 = (税前利润 + 利息支出) × (1 − 有效税率)，有效税率 = 所得税 ÷ 税前利润
+      投入资本     = 股东权益合计（含少数股东）+ 有息负债
+    分子分母都含少数股东，口径一致。有效税率限制在 0~50%；税前亏损的年份不扣税。
+    银行、保险、券商不算；投入资本 ≤ 0 不算。
+    """
+    need = {"pretax_profit", "interest_expense", "income_tax", "equity", "debt"}
+    if fin is None or fin.empty or not need <= set(fin.columns):
+        return []
+    fin = fin.sort_values("fiscal_year")
+    # 金融公司早年的报表有时没标类型：按最新一年的类型判断整家公司
+    if str(fin["statement_type"].iloc[-1]) in NOT_GENERAL:
+        return []
+    out = []
+    for _, r in fin.iterrows():
+        if str(r.get("statement_type")) in NOT_GENERAL:
+            continue
+        pre, inte, tax, eq, debt = (_num(r.get(k)) for k in ("pretax_profit", "interest_expense", "income_tax", "equity", "debt"))
+        if pre is None or eq is None or debt is None:
+            continue
+        inte = inte or 0.0
+        rate = min(max(tax / pre, 0.0), 0.5) if (tax is not None and pre > 0) else 0.0
+        ebit = pre + inte
+        capital = eq + debt
+        if capital <= 0:
+            continue
+        nopat = ebit * (1 - rate) if ebit > 0 else ebit
+        out.append({"fiscal_year": int(r["fiscal_year"]), "roic": round(nopat / capital * 100, 2),
+                    "nopat": nopat, "capital": capital})
+    return out
+
+
+def roic_view(fin: pd.DataFrame, as_of: pd.Timestamp, lag_days: int) -> Optional[Dict[str, Any]]:
+    """as_of 这天能看到的最新一份年报的 ROIC（%）。算不出返回 None。"""
+    avail = available_financials(fin, as_of, lag_days)
+    if avail.empty or str(avail["statement_type"].iloc[-1]) in NOT_GENERAL:
+        return None
+    rows = roic_by_year(avail)
+    # 只认最新那一年：最新年报算不出时不拿更早的年份充数
+    return rows[-1] if rows and rows[-1]["fiscal_year"] == int(avail["fiscal_year"].iloc[-1]) else None

@@ -20,6 +20,11 @@
                                debt            有息负债合计
                                cash            现金及等价物
                                可选列 period_end 财年结束日（如港股 3 月 31 日结束的财年）；没有就按 12 月 31 日算
+                               可选列（算 ROIC 用，只用于看板的图，不参与筛选）：
+                                 pretax_profit     税前利润（利润总额）
+                                 interest_expense  利息支出（没有借款填 0）
+                                 income_tax        所得税
+                                 equity            股东权益合计（含少数股东）
                                缺的数字留空（NaN），不要填 0。有资产负债表但确实没有借款时，debt 填 0。
   profile(symbol)           -> dict: name（名称）, industry（行业名称，文字）
 
@@ -31,6 +36,18 @@ import re
 from typing import Any, Dict
 
 import pandas as pd
+
+
+def clean_name(name: Any) -> str:
+    """公司简称整理：全角转半角，去掉汉字之间的空格（如「五 粮 液」），去掉「有限公司」这类后缀（港股资料给的是全称）。"""
+    import unicodedata
+
+    n = unicodedata.normalize("NFKC", str(name or "")).strip()
+    n = re.sub(r"(?<=[\u4e00-\u9fff])\s+(?=[\u4e00-\u9fff\w])", "", n)
+    for suffix in ("股份有限公司", "有限公司"):
+        if n.endswith(suffix) and len(n) > len(suffix) + 1:
+            n = n[: -len(suffix)]
+    return n
 
 
 class NoData(Exception):
@@ -73,7 +90,8 @@ NUMERIC = {
     "financials": ["ocf", "capex", "net_profit", "debt", "cash"],
 }
 
-OPTIONAL = {"financials": ["period_end"]}
+OPTIONAL = {"financials": ["period_end", "pretax_profit", "interest_expense", "income_tax", "equity"]}
+OPTIONAL_NUMERIC = {"financials": ["pretax_profit", "interest_expense", "income_tax", "equity"]}
 
 STATEMENT_TYPES = {"general", "bank", "insurance", "securities", "unknown"}
 
@@ -87,7 +105,7 @@ def clean(capability: str, data: Any, source_name: str) -> Any:
     if capability == "profile":
         if not isinstance(data, dict):
             raise BadData(f"{source_name}.profile 应该返回 dict，实际是 {type(data).__name__}")
-        return {"name": str(data.get("name") or ""), "industry": str(data.get("industry") or "")}
+        return {"name": clean_name(data.get("name")), "industry": str(data.get("industry") or "")}
     if data is None:
         return pd.DataFrame(columns=FRAME_COLUMNS[capability])
     if not isinstance(data, pd.DataFrame):
@@ -101,7 +119,7 @@ def clean(capability: str, data: Any, source_name: str) -> Any:
     if capability in ("valuation", "price"):
         df["date"] = pd.to_datetime(df["date"], errors="coerce")
         df = df.dropna(subset=["date"])
-    for col in NUMERIC.get(capability, []):
+    for col in NUMERIC.get(capability, []) + [c for c in OPTIONAL_NUMERIC.get(capability, []) if c in df.columns]:
         df[col] = pd.to_numeric(df[col], errors="coerce")
     if capability == "valuation":
         df = df.dropna(subset=["value"])
@@ -128,7 +146,6 @@ def clean(capability: str, data: Any, source_name: str) -> Any:
 
         df["symbol"] = [normalize(s).symbol for s in df["symbol"]]
         # 有些名单把中文简称补了空格（如「五 粮 液」），去掉汉字之间的空格
-        df["name"] = [re.sub(r"(?<=[\u4e00-\u9fff])\s+(?=[\u4e00-\u9fff])", "", str(n)).strip()
-                      for n in df["name"].fillna("")]
+        df["name"] = [clean_name(n) for n in df["name"].fillna("")]
         df = df.drop_duplicates("symbol").reset_index(drop=True)
     return df

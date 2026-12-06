@@ -7,10 +7,11 @@
 - 运行环境：Python 3.9+，在仓库根目录执行命令。还没安装的，按 `INSTALL-FOR-AI.md` 装。
 - 用一键安装装的，依赖在项目里的 `.venv`：下面的 `python` 一律换成 `.venv/bin/python`（Windows：`.venv\Scripts\python.exe`）。用户自己敲命令时，告诉他用 `./avr.sh <命令>`（Windows：`.\avr.bat <命令>`），效果和 `python -m avr <命令>` 一样。
 - 入口只有一个：`python -m avr <命令>`。
-  - `demo` 用虚构数据生成演示结果（不联网）
-  - `run` 用真实数据跑（`--limit 20` 只跑前 20 只试一下，`--symbols 600519 00700` 只跑指定股票）
+  - `run` 用真实数据跑（`--sample` 只跑 settings.yaml 里的 20 家典型公司，`--limit 20` 只跑前 20 只，`--symbols 600519 00700` 只跑指定股票）
+  - `demo` 没网时用虚构数据生成演示结果
+  - `track` 列出今天该扫描的跟踪，写进 `tracking/_scan.md`
   - `serve` 打开看板（`--demo` 看演示，`--open` 自动开浏览器）
-  - `check` 检查配置和原因卡
+  - `check` 检查配置、原因卡和跟踪
   - `probe <代码>` 看某只股票从各数据源取到了什么
 - 改完任何东西都跑：`python -m avr check` 和 `python -m pytest -q`（测试要先装 `requirements-dev.txt`）。两个都通过才算改完。
 - 一个数只写在一个地方：所有门槛都在 `config/rules.yaml`，数据和运行设置在 `config/settings.yaml`。不要在代码里另写一个门槛数字。
@@ -56,6 +57,16 @@
    - 正文写三件事：市场在担心什么；为什么判断是暂时性或结构性；什么情况说明判断错了。
 5. 写完跑 `python -m avr check`，再跑 `python -m avr run` 让看板更新。
 
+## 用户要开跟踪、写假设（跟踪）
+
+原因卡是你的初步扫描；跟踪是用户自己的持续研究。一份跟踪是 `tracking/<名字>.md`，格式见 `avr/tracking.py` 开头，`tracking/示例-*.md` 是示例。
+
+- **开跟踪**：和用户一起定假设。每条假设写三件事：`text` 假设是什么、`verify` 怎么验证（看哪个数据、哪份报告）、`wrong_if` 什么情况说明想错了。先提 2~4 条给用户挑，用户点头再写进文件。假设要能被事实检验，不写「公司很好」这种验证不了的话。
+- **找证据**：按每条假设的 `verify` 上网查。找到的记进 `evidence`：日期、对应假设、`direction`（support / against / neutral）、标题、真实可打开的链接、一句话说明，`by: ai`。没有出处的不写；不编造数字、日期、链接。
+- **不替用户下结论**：不要自己改假设的 `status`。证据碰到 `wrong_if` 时，在回复里单独告诉用户，由用户决定改不改。
+- **每天自动扫描**：用户想要时，把 `scan` 改成 `daily` 或 `weekly`，再帮用户设一个定时任务（Mac/Linux 用 cron 或你所在工具的定时功能，Windows 用「任务计划程序」）：先跑 `python -m avr track`，再让 AI 按 `tracking/_scan.md` 去查，查完把 `last_scanned` 改成当天。设之前告诉用户这会定期消耗 AI 用量。
+- 写完跑 `python -m avr check`。看板的「跟踪」页每次打开现读文件，不用重跑 `run`。
+
 ## 目录
 
 ```
@@ -65,12 +76,13 @@ config/rules.yaml       所有门槛（用户最常改的文件）
 config/settings.yaml    股票池、数据源顺序、缓存、端口
 avr/pipeline.py         完整流程：股票池 → 逐步筛选 → 回放 → 写结果
 avr/rules/              每个筛选步骤一个文件
-avr/analytics.py        估值分位、现金流指标的计算
+avr/analytics.py        估值分位、现金流指标、ROIC 的计算
 avr/strategy.py         网格回放和「如果今天开始」的计划
 avr/sources/            数据源（akshare / csv / demo / TEMPLATE）
 avr/reasons.py          原因卡的格式和检查
 avr/server.py, web/     看板网页（只读）
 reasons/                真实数据的原因卡；demo/reasons/ 是演示用的虚构卡
+tracking/               用户的跟踪（假设和证据）；avr/tracking.py 是格式和检查
 data/                   缓存和结果（不进 git，删掉会重新生成）
 tests/                  测试；tests/fixtures/ 是真实接口返回的小样本
 ```

@@ -73,3 +73,10 @@ grid:
   cooldown_days: 60
   # 年报发布后才能用：A 股用公告日；没有公告日的（港股）按财年结束后这么多天算
   report_lag_days: 120
+
+# 看板里的图（只影响画图，不影响筛选和回放）
+charts:
+  # PE-ROIC 四象限图的两条分界线。quadrant_pe 写 null 表示用股票池 PE 的中位数
+  quadrant_pe: null
+  # ROIC（%）高于这条线算「回报高」
+  quadrant_roic: 10

@@ -1,9 +1,10 @@
 """命令行入口：python -m avr <命令>
 
-  demo     用虚构数据生成一份演示结果（不联网，几秒钟）
-  run      用真实数据跑一遍筛选和回放（第一次约 15~20 分钟，之后有缓存会快很多）
+  run      用真实数据跑一遍筛选和回放（--sample 只跑 20 家典型公司，约 2~3 分钟）
+  demo     没网时用虚构数据生成一份演示结果（几秒钟）
   serve    打开看板网页（默认 http://127.0.0.1:8765）
-  check    检查配置、原因卡和数据源有没有写错
+  track    列出今天该扫描的跟踪，写进 tracking/_scan.md 给 AI 照做
+  check    检查配置、原因卡、跟踪和数据源有没有写错
   probe    看某只股票能取到哪些数据，用来测试新数据源，例如 python -m avr probe 600519
 """
 from __future__ import annotations
@@ -51,9 +52,14 @@ def cmd_run(args) -> int:
 
     cfg = _load_cfg()
     try:
-        run(cfg, symbols=args.symbols or None, limit=args.limit)
+        symbols = args.symbols or (cfg.settings["sample"] if args.sample else None)
+        info = run(cfg, symbols=symbols, limit=args.limit, scope="sample" if args.sample and not args.symbols else None)
     except (RuntimeError, ValueError) as exc:
         print(f"没跑成：{exc}", file=sys.stderr)
+        return 1
+    first = (info.get("funnel") or [{}])[0]
+    if first.get("entered") and first.get("missing") == first.get("entered"):
+        print("一只股票的数据都没取到，多半是网络问题（免费接口在国内网络下最稳）。", file=sys.stderr)
         return 1
     print(f"完成。打开看板：{command('serve')}")
     return 0
@@ -82,11 +88,31 @@ def cmd_check(args) -> int:
     print(f"原因卡：{len(cards)} 张格式正确" + (f"，{len(problems)} 处问题：" if problems else ""))
     for p in problems:
         print(f"  - {p}")
+    from .tracking import load_topics
+
+    topics, tproblems = load_topics(cfg.root / "tracking")
+    print(f"跟踪：{len(topics)} 份格式正确" + (f"，{len(tproblems)} 处问题：" if tproblems else ""))
+    for p in tproblems:
+        print(f"  - {p}")
+    problems = problems + tproblems
     try:
         import akshare  # noqa: F401
     except ImportError:
         if "akshare" in cfg.settings["sources"]:
             print("提醒：没有安装 akshare，真实数据跑不了。重新运行一键安装（install.sh / install.ps1），或 pip install -r requirements.txt")
+    return 1 if problems else 0
+
+
+def cmd_track(args) -> int:
+    from .tracking import write_scan_queue
+
+    cfg = _load_cfg()
+    path, todo, problems = write_scan_queue(cfg.root / "tracking")
+    for p in problems:
+        print(f"格式问题：{p}", file=sys.stderr)
+    print(f"今天要扫描 {len(todo)} 份跟踪，清单写在 {path.relative_to(cfg.root)}。")
+    if todo:
+        print("对你的 AI 说：「打开 tracking/_scan.md 照做」。")
     return 1 if problems else 0
 
 
@@ -135,8 +161,9 @@ def main(argv=None) -> int:
     parser = argparse.ArgumentParser(prog="python -m avr", description="A/H 股价值回归看板")
     parser.add_argument("--version", action="version", version=__version__)
     sub = parser.add_subparsers(dest="cmd")
-    sub.add_parser("demo", help="用虚构数据生成演示结果")
+    sub.add_parser("demo", help="没网时用虚构数据生成演示结果")
     p = sub.add_parser("run", help="用真实数据跑筛选和回放")
+    p.add_argument("--sample", action="store_true", help="只跑 config/settings.yaml 里的典型公司")
     p.add_argument("--limit", type=int, help="只跑股票池前 N 只（试跑用）")
     p.add_argument("--symbols", nargs="*", help="只跑这几只，例如 --symbols 600519 00700")
     p = sub.add_parser("serve", help="打开看板网页")
@@ -144,12 +171,13 @@ def main(argv=None) -> int:
     p.add_argument("--host")
     p.add_argument("--port", type=int)
     p.add_argument("--open", action="store_true", help="自动打开浏览器")
-    sub.add_parser("check", help="检查配置和原因卡")
+    sub.add_parser("check", help="检查配置、原因卡和跟踪")
+    sub.add_parser("track", help="列出今天该扫描的跟踪，写进 tracking/_scan.md")
     p = sub.add_parser("probe", help="看某只股票能取到哪些数据")
     p.add_argument("symbol")
     p.add_argument("--no-cache", action="store_true", help="不用缓存，直接问数据源")
     args = parser.parse_args(argv)
-    handlers = {"demo": cmd_demo, "run": cmd_run, "serve": cmd_serve, "check": cmd_check, "probe": cmd_probe}
+    handlers = {"demo": cmd_demo, "run": cmd_run, "serve": cmd_serve, "check": cmd_check, "track": cmd_track, "probe": cmd_probe}
     if args.cmd not in handlers:
         parser.print_help()
         return 0

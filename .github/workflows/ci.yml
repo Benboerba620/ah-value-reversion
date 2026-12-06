@@ -1,5 +1,8 @@
 name: CI
 on: [push, pull_request]
+# 安装测试跳过「用真实数据跑典型公司」：CI 机器在海外，国内免费接口慢且不稳定，走虚构数据的兜底分支
+env:
+  AVR_NO_SAMPLE: "1"
 jobs:
   test:
     runs-on: ${{ matrix.os }}

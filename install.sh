@@ -5,7 +5,7 @@
 #
 # 也可以在下载好的项目文件夹里运行：bash install.sh
 # 做的事：找 Python 3.9+ → 下载项目（已在项目里就跳过）→ 建独立的 Python 环境 .venv
-#        → 装依赖 → 检查配置 → 生成演示结果 → 打开看板。
+#        → 装依赖 → 检查配置 → 用真实数据跑 20 家典型公司 → 打开看板。
 # 不想最后自动打开看板（例如让 AI 代装时）：加 --no-serve，或设环境变量 AVR_NO_SERVE=1。
 # 卸载：删掉整个项目文件夹即可，不会改动系统里的任何东西。
 set -u
@@ -75,18 +75,21 @@ if ! "$VPY" -m pip install -q -r requirements.txt; then
   "$VPY" -m pip install -q -r requirements.txt -i "$MIRROR" || fail "依赖装不上。把上面的报错发给你的 AI 或提 issue。"
 fi
 
-say "第 5 步：检查配置、生成演示结果"
+say "第 5 步：检查配置，用真实数据跑 20 家典型公司（约 2~3 分钟）"
 "$VPY" -m avr check || fail "配置检查没通过，看上面的说明。"
-"$VPY" -m avr demo || fail "生成演示结果失败，看上面的报错。"
+if [ "${AVR_NO_SAMPLE:-0}" = "1" ] || ! "$VPY" -m avr run --sample; then
+  say "真实数据没取到，先生成一份虚构公司的演示结果；网络好了再运行 ./avr.sh run --sample"
+  "$VPY" -m avr demo || fail "生成演示结果失败，看上面的报错。"
+fi
 chmod +x avr.sh 2>/dev/null || true
 
 cat <<EOF
 
 装好了。以后在项目文件夹里这样用：
   cd "$HERE"
-  ./avr.sh                    打开看板（有真实结果看真实的，没有就看演示）
-  ./avr.sh run --limit 20     用真实数据试跑 20 只
-  ./avr.sh run                跑完整股票池（第一次约 15~20 分钟）
+  ./avr.sh                    打开看板
+  ./avr.sh run --sample       重跑 20 家典型公司（约 1 分钟）
+  ./avr.sh run                跑完整股票池（第一次约 25~35 分钟）
   ./avr.sh check              改完规则后检查
 EOF
 

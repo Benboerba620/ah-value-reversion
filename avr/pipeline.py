@@ -16,7 +16,7 @@ import numpy as np
 import pandas as pd
 
 from . import __version__
-from .analytics import percentile_path
+from .analytics import available_financials, percentile_path, roic_by_year, roic_view
 from .config import Config
 from .reasons import load_cards, write_queue
 from .rules import RuleContext, load_rule
@@ -108,7 +108,10 @@ def _detail(ctx: RuleContext, rec: Dict[str, Any], rules: Dict[str, Any]) -> Dic
     price = ctx.fetch("price", sym)
     fin = ctx.fetch("financials", sym)
     out: Dict[str, Any] = {"symbol": sym, "name": rec["name"], "market": rec["market"],
-                           "steps": rec["steps"], "valuation_paths": paths, "metrics_used": used}
+                           "steps": rec["steps"], "valuation_paths": paths, "metrics_used": used,
+                           "roic": rec.get("roic"),
+                           "roic_years": roic_by_year(available_financials(fin, ctx.as_of, rules["grid"]["report_lag_days"]))
+                           if fin is not None else []}
     if price is None:
         out["replay"] = {"ok": False, "note": "取不到行情：" + ctx.error("price", sym)[:160]}
         out["price"] = []
@@ -170,7 +173,7 @@ def _monitor(rec: Dict[str, Any], rp: Dict[str, Any], rules: Dict[str, Any]) -> 
 def run(cfg: Config, chain: Optional[SourceChain] = None, as_of: Optional[pd.Timestamp] = None,
         out_dir: Optional[Path] = None, reasons_dir: Optional[Path] = None,
         symbols: Optional[List[str]] = None, limit: Optional[int] = None,
-        mode: str = "live", log: Log = _stderr) -> Dict[str, Any]:
+        mode: str = "live", scope: Optional[str] = None, log: Log = _stderr) -> Dict[str, Any]:
     t0 = time.time()
     rules = cfg.rules
     out_dir = Path(out_dir) if out_dir else cfg.data_dir / "out"
@@ -260,6 +263,17 @@ def run(cfg: Config, chain: Optional[SourceChain] = None, as_of: Optional[pd.Tim
             rec["name"] = (prof or {}).get("name", "") or rec["symbol"]
         rec["industry"] = (prof or {}).get("industry", "")
 
+    # 看板的 PE-ROIC 四象限图要看整个股票池，所以所有股票都取年报（有缓存，第二次很快）
+    log(f"  取年报算 ROIC（画图用，不参与筛选）：{len(records)} 只")
+    lag = rules["grid"]["report_lag_days"]
+
+    def enrich(rec: Dict[str, Any]) -> None:
+        fin = ctx.fetch("financials", rec["symbol"])
+        rec["roic"] = roic_view(fin, as_of, lag) if fin is not None else None
+
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        list(pool.map(enrich, records))
+
     log(f"3/4 网格回放和监控：{len(alive)} 只")
     stocks_dir = out_dir / "stocks"
     details: Dict[str, Dict[str, Any]] = {}
@@ -314,6 +328,8 @@ def run(cfg: Config, chain: Optional[SourceChain] = None, as_of: Optional[pd.Tim
         "as_of": as_of.strftime("%Y-%m-%d"),
         "seconds": round(time.time() - t0, 1),
         "universe_size": len(records),
+        # sample = 典型公司案例；symbols = 指定的几只；universe = 完整股票池
+        "scope": scope or ("symbols" if symbols else "universe"),
         "sources_used": dict(chain.used),
         "funnel": funnel,
         "finalists": [r["symbol"] for r in ranked],

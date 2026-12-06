@@ -116,6 +116,13 @@ def make_handler(cfg: Config, demo: bool):
                     return
                 self._file(data_dir / "stocks" / f"{sym}.json", "application/json")
                 return
+            if path == "/api/tracking":
+                # 每次请求现读文件：改完跟踪刷新看板就能看到，不用重跑
+                from .tracking import load_topics
+
+                topics, problems = load_topics(cfg.root / "tracking")
+                self._json(200, {"topics": topics, "problems": problems})
+                return
             if path == "/api/rules":
                 self._json(200, {"text": (cfg.config_dir / "rules.yaml").read_text(encoding="utf-8"),
                                  "settings": (cfg.config_dir / "settings.yaml").read_text(encoding="utf-8")})

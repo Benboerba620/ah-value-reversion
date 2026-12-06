@@ -18,7 +18,7 @@ Mac / Linux：打开「终端」，粘贴回车：
 curl -fsSL https://raw.githubusercontent.com/Benboerba620/ah-value-reversion/main/install.sh | bash
 ```
 
-安装脚本做的事：没有 Python 时帮你装（Windows 用系统自带的 winget；Mac 会提示你装）→ 下载项目到当前文件夹下的 `ah-value-reversion` → 建独立的 Python 环境 `.venv`（不影响电脑上的其他软件）→ 装依赖（默认源失败自动换清华镜像）→ 检查 → 生成演示结果 → 打开看板。不想最后自动打开看板：Mac 加 `--no-serve`，Windows 先运行 `$env:AVR_NO_SERVE = "1"`。
+安装脚本做的事：没有 Python 时帮你装（Windows 用系统自带的 winget；Mac 会提示你装）→ 下载项目到当前文件夹下的 `ah-value-reversion` → 建独立的 Python 环境 `.venv`（不影响电脑上的其他软件）→ 装依赖（默认源失败自动换清华镜像）→ 检查 → 用真实数据跑 20 家典型公司（约 2~3 分钟；取不到数据就改为生成虚构公司的演示结果）→ 打开看板。不想最后自动打开看板：Mac 加 `--no-serve`，Windows 先运行 `$env:AVR_NO_SERVE = "1"`。
 
 ## 日常命令
 
@@ -27,9 +27,11 @@ curl -fsSL https://raw.githubusercontent.com/Benboerba620/ah-value-reversion/mai
 | 想做的 | 命令（以 Mac 为例） |
 |---|---|
 | 打开看板（有真实结果看真实的，没有就看演示） | `./avr.sh`（Windows 双击 `avr.bat`，Mac 也可以双击 `avr.command`） |
-| 只看演示 | `./avr.sh serve --demo --open` |
-| 先用真实数据试 20 只 | `./avr.sh run --limit 20` |
-| 跑完整股票池（第一次约 15~20 分钟，之后有缓存约 1 分钟） | `./avr.sh run` |
+| 重跑 20 家典型公司（名单在 `config/settings.yaml` 的 `sample`） | `./avr.sh run --sample` |
+| 跑完整股票池（第一次约 35 分钟，之后有缓存约 1~2 分钟） | `./avr.sh run` |
+| 先试股票池前 20 只 | `./avr.sh run --limit 20` |
+| 没网时看虚构公司演示 | `./avr.sh demo`，再 `./avr.sh serve --demo --open` |
+| 列出今天该扫描的跟踪（写进 `tracking/_scan.md`） | `./avr.sh track` |
 | 只跑指定股票 | `./avr.sh run --symbols 600519 00700` |
 | 改完规则后检查 | `./avr.sh check` |
 | 看某只股票从各数据源取到了什么 | `./avr.sh probe 600519`（加 `--no-cache` 不用缓存） |
@@ -45,6 +47,7 @@ curl -fsSL https://raw.githubusercontent.com/Benboerba620/ah-value-reversion/mai
 | `data/custom/` | 放你自己的 CSV 数据，格式见 `avr/sources/csv_source.py` 开头 |
 | `data/cache/` | 下载缓存，删掉会重新下载 |
 | `reasons/` | AI 写的原因卡；`demo/reasons/` 是演示用的虚构卡 |
+| `tracking/` | 你的跟踪（假设和证据），格式见 `avr/tracking.py` 开头；`示例-*.md` 是示例 |
 | `avr/rules/TEMPLATE.py` | 新筛选规则的模板 |
 | `avr/sources/TEMPLATE.py` | 新数据源的模板；数据格式约定在 `avr/sources/base.py` 开头 |
 | `AGENTS.md` | 写给 AI 的做法说明 |

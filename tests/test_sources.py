@@ -136,3 +136,43 @@ def test_parse_misc():
     assert len(pb) > 500 and pb["value"].notna().all()
     d = aks.parse_daily(pd.read_csv(FIX / "hk_daily_00700.csv"))
     assert list(d.columns) == ["date", "open", "high", "low", "close"]
+
+
+def test_parse_roic_inputs():
+    a = aks.parse_a_statements(pd.read_csv(FIX / "a_cashflow_000333.csv"), pd.read_csv(FIX / "a_profit_000333.csv"),
+                               pd.read_csv(FIX / "a_balance_000333.csv"))
+    r = a[a["fiscal_year"] == 2025].iloc[0]
+    assert r["pretax_profit"] == pytest.approx(53085343000.0)
+    assert r["interest_expense"] == pytest.approx(2211331000.0)
+    assert r["income_tax"] == pytest.approx(8565147000.0)
+    assert r["equity"] == pytest.approx(236424223000.0)
+    h = aks.parse_hk_statements(pd.read_csv(FIX / "hk_cashflow_00700.csv"), pd.read_csv(FIX / "hk_profit_00700.csv"),
+                                pd.read_csv(FIX / "hk_balance_00700.csv"))
+    r = h[h["fiscal_year"] == 2025].iloc[0]
+    assert r["pretax_profit"] == pytest.approx(277249000000.0)
+    assert r["interest_expense"] == pytest.approx(15130000000.0)
+    assert r["income_tax"] == pytest.approx(47448000000.0)
+    assert r["equity"] == pytest.approx(1241065000000.0)
+
+
+def test_cache_drops_entries_from_old_schema(tmp_path):
+    import json
+    from avr.sources import Cache
+    c = Cache(tmp_path, {"financials": 100})
+    df = pd.DataFrame({"fiscal_year": [2024], "available_date": [None], "statement_type": ["general"], "ocf": [1.0],
+                       "capex": [0.0], "net_profit": [1.0], "debt": [0.0], "cash": [0.0]})
+    c.put("financials", "x", df, "akshare")
+    assert c.get("financials", "x") is not None
+    path = tmp_path / "financials" / "x.json"
+    payload = json.loads(path.read_text(encoding="utf-8"))
+    payload.pop("schema")  # 旧版本写的缓存没有 schema
+    path.write_text(json.dumps(payload), encoding="utf-8")
+    assert c.get("financials", "x") is None
+
+
+def test_clean_name():
+    from avr.sources.base import clean_name
+    assert clean_name("腾讯控股有限公司") == "腾讯控股"
+    assert clean_name("万  科Ａ") == "万科A"
+    assert clean_name("五 粮 液") == "五粮液"
+    assert clean_name("美的集团") == "美的集团"

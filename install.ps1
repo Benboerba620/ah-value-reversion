@@ -4,7 +4,7 @@
 #
 # 也可以在下载好的项目文件夹里双击 install.bat。
 # 做的事：找 Python 3.9+（没有就用 winget 装 Python 3.12）→ 下载项目（已在项目里就跳过）
-#        → 建独立的 Python 环境 .venv → 装依赖 → 检查配置 → 生成演示结果 → 打开看板。
+#        → 建独立的 Python 环境 .venv → 装依赖 → 检查配置 → 用真实数据跑 20 家典型公司 → 打开看板。
 # 不想最后自动打开看板（例如让 AI 代装时）：先运行 $env:AVR_NO_SERVE = "1"。
 # 卸载：删掉整个项目文件夹即可，不会改动系统里的其他东西（winget 装的 Python 除外）。
 
@@ -108,18 +108,23 @@ function Install-AhValueReversion {
             if ($LASTEXITCODE -ne 0) { Fail '依赖装不上。把上面的报错发给你的 AI 或提 issue。' }
         }
 
-        Say '第 5 步：检查配置、生成演示结果'
+        Say '第 5 步：检查配置，用真实数据跑 20 家典型公司（约 2~3 分钟）'
         & $vpy -m avr check
         if ($LASTEXITCODE -ne 0) { Fail '配置检查没通过，看上面的说明。' }
-        & $vpy -m avr demo
-        if ($LASTEXITCODE -ne 0) { Fail '生成演示结果失败，看上面的报错。' }
+        $sampleOk = $false
+        if ($env:AVR_NO_SAMPLE -ne '1') { & $vpy -m avr run --sample; $sampleOk = ($LASTEXITCODE -eq 0) }
+        if (-not $sampleOk) {
+            Say '真实数据没取到，先生成一份虚构公司的演示结果；网络好了再运行 .\avr.bat run --sample'
+            & $vpy -m avr demo
+            if ($LASTEXITCODE -ne 0) { Fail '生成演示结果失败，看上面的报错。' }
+        }
 
         Write-Host ''
         Write-Host '装好了。以后打开项目文件夹，这样用：' -ForegroundColor Green
         Write-Host "  项目文件夹：$here"
-        Write-Host '  双击 avr.bat               打开看板（有真实结果看真实的，没有就看演示）'
-        Write-Host '  .\avr.bat run --limit 20   用真实数据试跑 20 只'
-        Write-Host '  .\avr.bat run              跑完整股票池（第一次约 15~20 分钟）'
+        Write-Host '  双击 avr.bat               打开看板'
+        Write-Host '  .\avr.bat run --sample     重跑 20 家典型公司（约 1 分钟）'
+        Write-Host '  .\avr.bat run              跑完整股票池（第一次约 25~35 分钟）'
         Write-Host '  .\avr.bat check            改完规则后检查'
 
         if ($env:AVR_NO_SERVE -ne '1') {

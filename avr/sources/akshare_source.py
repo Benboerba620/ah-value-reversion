@@ -121,6 +121,11 @@ def parse_a_statements(cash: pd.DataFrame, profit: pd.DataFrame, balance: pd.Dat
     out["period_end"] = pd.concat([t["_period_end"] for t in (c, p, b) if len(t)], axis=1).max(axis=1).reindex(years) \
         if any(len(t) for t in (c, p, b)) else pd.NaT
     out["cash"] = _col(b, "MONETARYFUNDS").reindex(years)
+    out["pretax_profit"] = _col(p, "TOTAL_PROFIT").reindex(years)
+    # 利息支出为空表示没有利息（有利润表的年份按 0）
+    out["interest_expense"] = _col(p, "FE_INTEREST_EXPENSE").fillna(0).reindex(years) if len(p) else float("nan")
+    out["income_tax"] = _col(p, "INCOME_TAX").reindex(years)
+    out["equity"] = _col(b, "TOTAL_EQUITY").reindex(years)
     notices = []
     for t in (c, p, b):
         if "NOTICE_DATE" in t.columns:
@@ -175,6 +180,11 @@ def parse_hk_statements(cash: pd.DataFrame, profit: pd.DataFrame, balance: pd.Da
     # 有息负债：银行借款 + 非流动的应付票据（港股公司发行的票据、债券多记在这里）
     out["debt"] = _sum_items(b, ["短期贷款", "长期贷款", "应付票据(非流动)"], years, zero_if_absent=True)
     out["cash"] = _sum_items(b, ["现金及等价物", "短期存款"], years)
+    out["pretax_profit"] = _sum_items(p, ["除税前溢利"], years)
+    out["interest_expense"] = _sum_items(p, ["融资成本"], years, absolute=True, zero_if_absent=True)
+    out["income_tax"] = _sum_items(p, ["税项"], years)
+    # 银行、保险的报表没有「总权益」这一项，留空，ROIC 就不算
+    out["equity"] = _sum_items(b, ["总权益"], years)
     ends = [t["_period_end"] for t in (c, p, b) if not t.empty]
     out["period_end"] = pd.concat(ends, axis=1).max(axis=1).reindex(years) if ends else pd.NaT
     out["available_date"] = pd.NaT
