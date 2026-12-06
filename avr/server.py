@@ -28,8 +28,12 @@ TYPES = {".html": "text/html", ".js": "application/javascript", ".css": "text/cs
 
 
 def result_dir(cfg: Config, demo: bool) -> Tuple[Path, str]:
-    """看哪份结果：要求演示或还没跑过真实数据时，用演示结果（没有就当场生成）。"""
+    """看哪份结果：先看真实结果；还没跑过时先装入随项目附带的数据快照；都没有才用演示结果（没有就当场生成）。"""
     live = cfg.data_dir / "out"
+    if not demo and not (live / "run.json").exists():
+        from .snapshot import restore
+
+        restore(cfg)
     if not demo and (live / "run.json").exists():
         return live, "live"
     demo_dir = cfg.data_dir / "demo_out"

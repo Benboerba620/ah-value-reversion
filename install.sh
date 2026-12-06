@@ -75,11 +75,14 @@ if ! "$VPY" -m pip install -q -r requirements.txt; then
   "$VPY" -m pip install -q -r requirements.txt -i "$MIRROR" || fail "依赖装不上。把上面的报错发给你的 AI 或提 issue。"
 fi
 
-say "第 5 步：检查配置，用真实数据跑 20 家典型公司（约 2~3 分钟）"
+say "第 5 步：检查配置，装入随项目附带的数据快照（完整股票池的真实结果）"
 "$VPY" -m avr check || fail "配置检查没通过，看上面的说明。"
-if [ "${AVR_NO_SAMPLE:-0}" = "1" ] || ! "$VPY" -m avr run --sample; then
-  say "真实数据没取到，先生成一份虚构公司的演示结果；网络好了再运行 ./avr.sh run --sample"
-  "$VPY" -m avr demo || fail "生成演示结果失败，看上面的报错。"
+if ! "$VPY" -m avr snapshot; then
+  # 快照缺失或损坏时：现取 20 家典型公司；再不行才用虚构演示
+  if [ "${AVR_NO_SAMPLE:-0}" = "1" ] || ! "$VPY" -m avr run --sample; then
+    say "真实数据没取到，先生成一份虚构公司的演示结果；网络好了再运行 ./avr.sh run --sample"
+    "$VPY" -m avr demo || fail "生成演示结果失败，看上面的报错。"
+  fi
 fi
 chmod +x avr.sh 2>/dev/null || true
 
@@ -88,8 +91,8 @@ cat <<EOF
 装好了。以后在项目文件夹里这样用：
   cd "$HERE"
   ./avr.sh                    打开看板
-  ./avr.sh run --sample       重跑 20 家典型公司（约 1 分钟）
-  ./avr.sh run                跑完整股票池（第一次约 25~35 分钟）
+  ./avr.sh run                用最新数据重跑完整股票池（快照里没过期的数据接着用）
+  ./avr.sh run --sample       只跑 20 家典型公司（约 1~3 分钟）
   ./avr.sh check              改完规则后检查
 EOF
 

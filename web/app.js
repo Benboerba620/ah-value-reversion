@@ -49,6 +49,7 @@
     const chips = RUN ? [
       demo ? '<span class="chip chip--demo">演示数据（虚构公司）</span>' : '<span class="chip">真实数据</span>',
       scope && !demo ? `<span class="chip">${esc(scope)}</span>` : "",
+      RUN.snapshot && !demo ? `<span class="chip chip--demo" data-tip="${tipHtml("随项目附带的数据快照", [["参考日期", RUN.snapshot.as_of], ["股票", RUN.snapshot.universe_size + " 只"]], "想更新到最新数据，对你的 AI 说「用最新数据重跑一遍」。快照里没过期的数据会接着用。")}">数据快照 ${esc(RUN.snapshot.as_of)}</span>` : "",
       `<span class="chip">参考日期 ${esc(RUN.as_of)}</span>`,
       `<span class="chip">生成于 ${esc(RUN.generated_at)}</span>`,
     ].join("") : "";

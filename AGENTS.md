@@ -8,6 +8,7 @@
 - 用一键安装装的，依赖在项目里的 `.venv`：下面的 `python` 一律换成 `.venv/bin/python`（Windows：`.venv\Scripts\python.exe`）。用户自己敲命令时，告诉他用 `./avr.sh <命令>`（Windows：`.\avr.bat <命令>`），效果和 `python -m avr <命令>` 一样。
 - 入口只有一个：`python -m avr <命令>`。
   - `run` 用真实数据跑（`--sample` 只跑 settings.yaml 里的 20 家典型公司，`--limit 20` 只跑前 20 只，`--symbols 600519 00700` 只跑指定股票）
+  - `snapshot` 装入项目自带的数据快照（`snapshot/data-snapshot.zip`，完整股票池的真实结果）；`--force` 覆盖现有结果
   - `demo` 没网时用虚构数据生成演示结果
   - `track` 列出今天该扫描的跟踪，写进 `tracking/_scan.md`
   - `serve` 打开看板（`--demo` 看演示，`--open` 自动开浏览器）
@@ -84,6 +85,7 @@ avr/server.py, web/     看板网页（只读）
 reasons/                真实数据的原因卡；demo/reasons/ 是演示用的虚构卡
 tracking/               用户的跟踪（假设和证据）；avr/tracking.py 是格式和检查
 data/                   缓存和结果（不进 git，删掉会重新生成）
+snapshot/               项目自带的数据快照；发新版本前先 run 跑完整股票池，再 snapshot --make 重新打包
 tests/                  测试；tests/fixtures/ 是真实接口返回的小样本
 ```
 

@@ -39,7 +39,7 @@ REPO = "https://github.com/Benboerba620/ah-value-reversion"
 # 「{top}」会换成排名第一的股票代码
 STEPS = [
     (None, "第 1 步：对你的 AI 说一句话", "「帮我安装 " + REPO + "」", 4200),
-    ("#/map", "第 2 步：装好后自动打开看板，先看 20 家典型公司", "估值地图：四象限左上角是又便宜、回报又高的，横轴可切 PE 或 PB", 4800),
+    ("#/map", "第 2 步：装好后自动打开看板，自带 350 只真实数据快照", "估值地图：四象限左上角是又便宜、回报又高的，横轴可切 PE 或 PB", 4800),
     ("#/all", "全部股票：每只走到第几步、为什么停下", "进度条是三步筛选，小条是估值分位和 ROIC", 3800),
     ("#/stock/{top}", "个股详情：估值走廊和 10 年区间", "蓝色带是历史上中间 80% 的时候，蓝线贴着下沿就是便宜", 4600),
     ("#/reasons", "第 3 步：让 AI 查「为什么便宜」", "AI 上网查资料，写成带出处的原因卡：暂时性、结构性，还是看不清", 3800),
@@ -117,7 +117,7 @@ def text_card(title: str, sub: str, index: int, total: int, body_h: int) -> Imag
     d.text((box[0] + 28, box[1] + 22), "你", font=font(18), fill=MUTED)
     d.text((box[0] + 28, box[1] + 56), sub, font=font(19), fill=FG)
     lines = ["AI 会自己完成：", "  准备 Python 环境 → 下载项目 → 安装依赖 → 检查 → 打开看板",
-             "  Windows 和 Mac 都可以，第一次约 5~8 分钟"]
+             "  Windows 和 Mac 都可以，第一次约 3~6 分钟"]
     for i, line in enumerate(lines):
         d.text((84, box[3] + 50 + i * 36), line, font=font(19), fill=FG if i == 0 else MUTED)
     return img

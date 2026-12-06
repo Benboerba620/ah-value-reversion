@@ -108,11 +108,13 @@ function Install-AhValueReversion {
             if ($LASTEXITCODE -ne 0) { Fail '依赖装不上。把上面的报错发给你的 AI 或提 issue。' }
         }
 
-        Say '第 5 步：检查配置，用真实数据跑 20 家典型公司（约 2~3 分钟）'
+        Say '第 5 步：检查配置，装入随项目附带的数据快照（完整股票池的真实结果）'
         & $vpy -m avr check
         if ($LASTEXITCODE -ne 0) { Fail '配置检查没通过，看上面的说明。' }
-        $sampleOk = $false
-        if ($env:AVR_NO_SAMPLE -ne '1') { & $vpy -m avr run --sample; $sampleOk = ($LASTEXITCODE -eq 0) }
+        & $vpy -m avr snapshot
+        $sampleOk = ($LASTEXITCODE -eq 0)
+        # 快照缺失或损坏时：现取 20 家典型公司；再不行才用虚构演示
+        if (-not $sampleOk -and $env:AVR_NO_SAMPLE -ne '1') { & $vpy -m avr run --sample; $sampleOk = ($LASTEXITCODE -eq 0) }
         if (-not $sampleOk) {
             Say '真实数据没取到，先生成一份虚构公司的演示结果；网络好了再运行 .\avr.bat run --sample'
             & $vpy -m avr demo
@@ -123,8 +125,8 @@ function Install-AhValueReversion {
         Write-Host '装好了。以后打开项目文件夹，这样用：' -ForegroundColor Green
         Write-Host "  项目文件夹：$here"
         Write-Host '  双击 avr.bat               打开看板'
-        Write-Host '  .\avr.bat run --sample     重跑 20 家典型公司（约 1 分钟）'
-        Write-Host '  .\avr.bat run              跑完整股票池（第一次约 25~35 分钟）'
+        Write-Host '  .\avr.bat run              用最新数据重跑完整股票池（快照里没过期的数据接着用）'
+        Write-Host '  .\avr.bat run --sample     只跑 20 家典型公司（约 1~3 分钟）'
         Write-Host '  .\avr.bat check            改完规则后检查'
 
         if ($env:AVR_NO_SERVE -ne '1') {

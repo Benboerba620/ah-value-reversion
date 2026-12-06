@@ -1,6 +1,7 @@
 """命令行入口：python -m avr <命令>
 
   run      用真实数据跑一遍筛选和回放（--sample 只跑 20 家典型公司，约 2~3 分钟）
+  snapshot 装入项目自带的数据快照（350 只的真实结果）；维护者用 --make 重新打包
   demo     没网时用虚构数据生成一份演示结果（几秒钟）
   serve    打开看板网页（默认 http://127.0.0.1:8765）
   track    列出今天该扫描的跟踪，写进 tracking/_scan.md 给 AI 照做
@@ -68,6 +69,30 @@ def cmd_serve(args) -> int:
     host = args.host or cfg.settings["server"]["host"]
     port = args.port or cfg.settings["server"]["port"]
     serve(cfg, host, port, demo=args.demo, open_browser=args.open)
+    return 0
+
+
+def cmd_snapshot(args) -> int:
+    from . import snapshot
+
+    cfg = _load_cfg()
+    try:
+        if args.make:
+            m = snapshot.make(cfg)
+            print(f"快照已生成：{snapshot.snapshot_path(cfg)}（{m['size_mb']} MB，参考日期 {m['as_of']}，{m['universe_size']} 只 → {m['finalists']} 只通过）")
+            return 0
+        m = snapshot.restore(cfg, force=args.force)
+    except Exception as exc:  # 快照坏了或格式不对
+        print(f"快照装不进来：{exc}", file=sys.stderr)
+        return 1
+    if m:
+        print(f"已装入数据快照：参考日期 {m['as_of']}，{m['universe_size']} 只 → {m['finalists']} 只通过。")
+        print(f"想更新到最新数据：{command('run')}（快照里没过期的数据会接着用）")
+        return 0
+    if not snapshot.snapshot_path(cfg).exists():
+        print("项目里没有数据快照（snapshot/data-snapshot.zip）。", file=sys.stderr)
+        return 1
+    print(f"已经有结果了，没有覆盖。要换成快照：{command('snapshot --force')}")
     return 0
 
 
@@ -168,12 +193,16 @@ def main(argv=None) -> int:
     p.add_argument("--port", type=int)
     p.add_argument("--open", action="store_true", help="自动打开浏览器")
     sub.add_parser("check", help="检查配置、原因卡和跟踪")
+    p = sub.add_parser("snapshot", help="装入随项目附带的数据快照（完整股票池的真实结果）")
+    p.add_argument("--force", action="store_true", help="已有结果也换成快照")
+    p.add_argument("--make", action="store_true", help="维护者用：把当前数据和结果打包成快照")
     sub.add_parser("track", help="列出今天该扫描的跟踪，写进 tracking/_scan.md")
     p = sub.add_parser("probe", help="看某只股票能取到哪些数据")
     p.add_argument("symbol")
     p.add_argument("--no-cache", action="store_true", help="不用缓存，直接问数据源")
     args = parser.parse_args(argv)
-    handlers = {"demo": cmd_demo, "run": cmd_run, "serve": cmd_serve, "check": cmd_check, "track": cmd_track, "probe": cmd_probe}
+    handlers = {"demo": cmd_demo, "run": cmd_run, "serve": cmd_serve, "check": cmd_check, "track": cmd_track, "probe": cmd_probe,
+                "snapshot": cmd_snapshot}
     if args.cmd not in handlers:
         parser.print_help()
         return 0

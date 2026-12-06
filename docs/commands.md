@@ -18,7 +18,7 @@ Mac / Linux：打开「终端」，粘贴回车：
 curl -fsSL https://raw.githubusercontent.com/Benboerba620/ah-value-reversion/main/install.sh | bash
 ```
 
-安装脚本做的事：没有 Python 时帮你装（Windows 用系统自带的 winget；Mac 会提示你装）→ 下载项目到当前文件夹下的 `ah-value-reversion` → 建独立的 Python 环境 `.venv`（不影响电脑上的其他软件）→ 装依赖（默认源失败自动换清华镜像）→ 检查 → 用真实数据跑 20 家典型公司（约 2~3 分钟；取不到数据就改为生成虚构公司的演示结果）→ 打开看板。不想最后自动打开看板：Mac 加 `--no-serve`，Windows 先运行 `$env:AVR_NO_SERVE = "1"`。
+安装脚本做的事：没有 Python 时帮你装（Windows 用系统自带的 winget；Mac 会提示你装）→ 下载项目到当前文件夹下的 `ah-value-reversion` → 建独立的 Python 环境 `.venv`（不影响电脑上的其他软件）→ 装依赖（默认源失败自动换清华镜像）→ 检查 → 装入项目自带的数据快照（350 只的真实结果；快照缺失时现取 20 家典型公司，再取不到才生成虚构公司的演示结果）→ 打开看板。不想最后自动打开看板：Mac 加 `--no-serve`，Windows 先运行 `$env:AVR_NO_SERVE = "1"`。
 
 ## 日常命令
 
@@ -27,8 +27,9 @@ curl -fsSL https://raw.githubusercontent.com/Benboerba620/ah-value-reversion/mai
 | 想做的 | 命令（以 Mac 为例） |
 |---|---|
 | 打开看板（有真实结果看真实的，没有就看演示） | `./avr.sh`（Windows 双击 `avr.bat`，Mac 也可以双击 `avr.command`） |
-| 重跑 20 家典型公司（名单在 `config/settings.yaml` 的 `sample`） | `./avr.sh run --sample` |
-| 跑完整股票池（第一次约 35 分钟；同一天再跑约 10 秒，隔天要重新下载估值和行情） | `./avr.sh run` |
+| 用最新数据重跑完整股票池（快照里没过期的数据接着用：约 5 分钟；年报超过 7 天要重下，约 35 分钟；同一天再跑约 10 秒） | `./avr.sh run` |
+| 只跑 20 家典型公司（名单在 `config/settings.yaml` 的 `sample`） | `./avr.sh run --sample` |
+| 换回项目自带的数据快照 | `./avr.sh snapshot --force` |
 | 先试股票池前 20 只 | `./avr.sh run --limit 20` |
 | 没网时看虚构公司演示 | `./avr.sh demo`，再 `./avr.sh serve --demo --open` |
 | 列出今天该扫描的跟踪（写进 `tracking/_scan.md`） | `./avr.sh track` |
