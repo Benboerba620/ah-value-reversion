@@ -60,6 +60,6 @@ def test_scan_queue_lists_due_topics(tmp_path):
 
 def test_shipped_examples_are_valid():
     topics, problems = load_topics(ROOT / "tracking")
-    examples = [t for t in topics if t["id"].startswith("示例")]
+    examples = [t for t in topics if t["id"].startswith("example")]
     assert examples and all(t["example"] and t["scan"] == "off" for t in examples)
-    assert not [p for p in problems if p.startswith("示例")]
+    assert not [p for p in problems if p.startswith("example")]

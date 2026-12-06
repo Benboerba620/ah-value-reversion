@@ -47,7 +47,7 @@ curl -fsSL https://raw.githubusercontent.com/Benboerba620/ah-value-reversion/mai
 | `data/custom/` | 放你自己的 CSV 数据，格式见 `avr/sources/csv_source.py` 开头 |
 | `data/cache/` | 下载缓存，删掉会重新下载 |
 | `reasons/` | AI 写的原因卡；`demo/reasons/` 是演示用的虚构卡 |
-| `tracking/` | 你的跟踪（假设和证据），格式见 `avr/tracking.py` 开头；`示例-*.md` 是示例 |
+| `tracking/` | 你的跟踪（假设和证据），格式见 `avr/tracking.py` 开头；`example-*.md` 是示例 |
 | `avr/rules/TEMPLATE.py` | 新筛选规则的模板 |
 | `avr/sources/TEMPLATE.py` | 新数据源的模板；数据格式约定在 `avr/sources/base.py` 开头 |
 | `AGENTS.md` | 写给 AI 的做法说明 |
