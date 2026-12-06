@@ -2,7 +2,7 @@
 
 用户装好后不用等第一次下载（完整股票池约 35 分钟），看板直接显示快照里的结果，
 页面顶部标出快照日期。之后用户自己运行 run，就会用新数据覆盖结果；
-快照里没过期的缓存会接着用，过期的重新下载（过期时间见 settings.yaml 的 cache_hours）。
+快照里没过期的缓存会接着用，过期的重新下载（估值和行情按 settings.yaml 的 cache_hours 过期；年报等新年报该出了才重下）。
 
   python -m avr snapshot          装入快照（已有结果时不覆盖，加 --force 覆盖）
   python -m avr snapshot --make   维护者用：把当前 data/cache 和 data/out 打包成快照

@@ -176,3 +176,30 @@ def test_clean_name():
     assert clean_name("万  科Ａ") == "万科A"
     assert clean_name("五 粮 液") == "五粮液"
     assert clean_name("美的集团") == "美的集团"
+
+
+def test_financials_cache_kept_until_next_report_due(tmp_path):
+    import json
+    from avr.sources import Cache
+    c = Cache(tmp_path, {"financials": 168})
+    this_year = pd.Timestamp.now().year
+
+    def fin(last_year):
+        return pd.DataFrame({"fiscal_year": [last_year], "available_date": [None], "statement_type": ["general"], "ocf": [1.0],
+                             "capex": [0.0], "net_profit": [1.0], "debt": [0.0], "cash": [0.0]})
+
+    def age(key, days):
+        path = tmp_path / "financials" / f"{key}.json"
+        payload = json.loads(path.read_text(encoding="utf-8"))
+        payload["saved_at"] -= days * 86400
+        path.write_text(json.dumps(payload), encoding="utf-8")
+
+    # 去年的年报：下一份要到明年 4 月底才该出，存一年也还用缓存
+    c.put("financials", "fresh", fin(this_year - 1), "akshare")
+    age("fresh", 365)
+    assert c.get("financials", "fresh") is not None
+    # 三年前的年报：新的早该出了，超过 cache_hours 就重新下载
+    c.put("financials", "late", fin(this_year - 3), "akshare")
+    assert c.get("financials", "late") is not None
+    age("late", 8)
+    assert c.get("financials", "late") is None

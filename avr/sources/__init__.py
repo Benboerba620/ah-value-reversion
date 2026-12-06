@@ -44,6 +44,20 @@ class FetchError(Exception):
 # financials 2：加了 ROIC 要用的税前利润、利息、所得税、股东权益。
 SCHEMA = {"financials": 2}
 
+# 年报下载后不会再变，所以年报缓存不按时间过期：只有下一份年报应该已经公布、本地还没有时才重新下载。
+# 「应该已经公布」= 最新一份年报的期末日再过一年，再加这么多天（A 股法定 4 月 30 日前、港股 3 月 31 日前公布）。
+NEXT_REPORT_DAYS = 120
+
+
+def next_report_due(fin: pd.DataFrame) -> Optional[pd.Timestamp]:
+    """下一份年报最晚什么时候该出来。没有年报数据时返回 None（按普通过期规则处理）。"""
+    if fin is None or not len(fin) or "fiscal_year" not in fin:
+        return None
+    last = fin.sort_values("fiscal_year").iloc[-1]
+    end = last.get("period_end") if "period_end" in fin else None
+    end = pd.Timestamp(end) if end is not None and not pd.isna(end) else pd.Timestamp(int(last["fiscal_year"]), 12, 31)
+    return end + pd.DateOffset(years=1) + pd.Timedelta(days=NEXT_REPORT_DAYS)
+
 
 class Cache:
     """data/cache/ 下的 JSON 缓存。每个文件一份数据，删掉就会重新下载。"""
@@ -64,12 +78,18 @@ class Cache:
             payload = json.loads(path.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             return None
-        age_h = (time.time() - payload.get("saved_at", 0)) / 3600
-        if age_h > float(self.hours.get(capability, 24)):
-            return None
         if payload.get("schema", 1) != SCHEMA.get(capability, 1):
             return None
-        return _decode(capability, payload.get("data")), payload.get("source", "?")
+        data = _decode(capability, payload.get("data"))
+        age_h = (time.time() - payload.get("saved_at", 0)) / 3600
+        if capability == "financials":
+            # 下一份年报还没到该出的时候，一直用缓存；到了还没取到（公司晚交、停牌），隔 cache_hours 再查一次
+            due = next_report_due(data) if isinstance(data, pd.DataFrame) else None
+            if due is not None and pd.Timestamp.now() < due:
+                return data, payload.get("source", "?")
+        if age_h > float(self.hours.get(capability, 24)):
+            return None
+        return data, payload.get("source", "?")
 
     def put(self, capability: str, key: str, data: Any, source: str) -> None:
         path = self._path(capability, key)
