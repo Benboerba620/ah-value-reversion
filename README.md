@@ -30,28 +30,49 @@
 
 回放怎么避免「事后诸葛亮」：每一天只用当天以前的估值历史算分位；只用当天已经公布的年报判断现金流；收盘后才出信号，下一个交易日开盘成交。
 
-## 30 秒看效果（不联网）
+## 安装（三选一）
 
-```bash
-git clone https://github.com/Benboerba620/ah-value-reversion.git
-cd ah-value-reversion
-pip install -r requirements.txt
-python -m avr demo
-python -m avr serve --demo --open
+**方法 1：让你的 AI 装。** 对 Claude Code、Codex、Cursor 等说：
+
+> 帮我安装 https://github.com/Benboerba620/ah-value-reversion
+
+AI 会按 [INSTALL-FOR-AI.md](INSTALL-FOR-AI.md) 装好、检查，再把看板打开给你。
+
+**方法 2：一行命令。**
+
+Windows：开始菜单搜「PowerShell」打开，粘贴回车：
+
+```powershell
+irm https://raw.githubusercontent.com/Benboerba620/ah-value-reversion/main/install.ps1 | iex
 ```
 
-安装依赖要联网；之后生成演示结果不联网。浏览器会打开 <http://127.0.0.1:8765/>。演示数据是 12 家**虚构公司**，每家对应一种情况（便宜且现金流好、便宜但现金流差、周期股、银行、新股……），方便看清每一步在做什么。
+Mac：打开「终端」，粘贴回车：
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/Benboerba620/ah-value-reversion/main/install.sh | bash
+```
+
+**方法 3：下载压缩包（Windows）。** 本页右上角绿色「Code」→「Download ZIP」，解压后双击 `install.bat`。
+
+三种方法做的是同一件事：没有 Python 时帮你装（Windows 用系统自带的 winget；Mac 会提示你装）→ 下载项目 → 在项目文件夹里建一个独立的 Python 环境（`.venv`，不影响电脑上的其他软件）→ 装依赖 → 检查 → 用 12 家**虚构公司**生成演示结果 → 浏览器打开 <http://127.0.0.1:8765/>。第一次约 2~5 分钟，项目装在你运行命令时所在的文件夹下的 `ah-value-reversion` 里。卸载：删掉这个文件夹。
+
+演示数据每家公司对应一种情况（便宜且现金流好、便宜但现金流差、周期股、银行、新股……），方便看清每一步在做什么。
 
 ## 用真实数据跑
 
-```bash
-python -m avr run            # 默认股票池：沪深300 + 港股通50，第一次约 15~20 分钟（实测 16 分钟）
-python -m avr serve --open
-```
+在项目文件夹里：
 
-- 想先试一下：`python -m avr run --limit 20`，或 `python -m avr run --symbols 600519 000333 00700`
+| 想做的 | Windows | Mac / Linux |
+|---|---|---|
+| 打开看板 | 双击 `avr.bat` | `./avr.sh` |
+| 先试 20 只 | `.\avr.bat run --limit 20` | `./avr.sh run --limit 20` |
+| 跑完整股票池（沪深300 + 港股通50，第一次约 15~20 分钟） | `.\avr.bat run` | `./avr.sh run` |
+| 只跑指定股票 | `.\avr.bat run --symbols 600519 00700` | `./avr.sh run --symbols 600519 00700` |
+| 改完规则后检查 | `.\avr.bat check` | `./avr.sh check` |
+
 - 数据会缓存在 `data/cache/`，再跑会快很多。删掉这个文件夹就会重新下载。
 - 换股票池：改 `config/settings.yaml` 的 `universe`（中证指数代码，例如 `000905` 中证500、`930930` 港股综合）。
+- 自己装 Python 环境的，`avr.bat` / `avr.sh` 换成 `python -m avr` 即可，下文也这样写。
 
 ## 让你的 AI 帮你
 
@@ -65,7 +86,7 @@ python -m avr serve --open
 | 接自己的数据 | 「我有 tushare 的 token，加一个 tushare 数据源，估值优先用它。」 |
 | 用自己的表格 | 「我有一份估值历史的 Excel，帮我放进 data/custom/ 让程序用上。」 |
 
-AI 改完会跑 `python -m avr check` 和测试；配置写错时会直接告诉你是哪一项、哪里不对。
+AI 改完会跑检查和测试；配置写错时会直接告诉你是哪一项、哪里不对。
 
 ## 数据从哪来
 
@@ -84,7 +105,7 @@ AI 改完会跑 `python -m avr check` 和测试；配置写错时会直接告诉
 - **放文件**：CSV 放进 `data/custom/`，格式见 `avr/sources/csv_source.py` 开头。
 - **写接口**：复制 `avr/sources/TEMPLATE.py`，格式约定见 `avr/sources/base.py`。
 
-`python -m avr probe 600519` 可以看到每项数据是哪个数据源给的。
+`./avr.sh probe 600519`（Windows：`.\avr.bat probe 600519`）可以看到每项数据是哪个数据源给的。
 
 ## 局限
 
@@ -101,7 +122,7 @@ config/      rules.yaml（所有门槛）· settings.yaml（股票池、数据�
 avr/         程序：pipeline 流程 · rules 筛选规则 · sources 数据源 · strategy 网格回放
 web/         看板网页（只读）
 reasons/     原因卡；demo/reasons/ 是演示用的虚构卡
-tests/       测试（python -m pytest -q）
+tests/       测试（.venv 里运行 python -m pytest -q，先 pip install -r requirements-dev.txt）
 ```
 
 ## 致谢

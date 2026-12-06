@@ -12,7 +12,7 @@ import argparse
 import copy
 import sys
 
-from . import __version__
+from . import __version__, command
 
 
 def _load_cfg():
@@ -42,7 +42,7 @@ def cmd_demo(args) -> int:
     cfg = demo_config(_load_cfg())
     run(cfg, chain=SourceChain(["demo"]), as_of=END, out_dir=cfg.data_dir / "demo_out",
         reasons_dir=cfg.root / "demo" / "reasons", mode="demo")
-    print("演示结果已生成。打开看板：python -m avr serve --demo")
+    print(f"演示结果已生成。打开看板：{command('serve --demo')}")
     return 0
 
 
@@ -55,7 +55,7 @@ def cmd_run(args) -> int:
     except (RuntimeError, ValueError) as exc:
         print(f"没跑成：{exc}", file=sys.stderr)
         return 1
-    print("完成。打开看板：python -m avr serve")
+    print(f"完成。打开看板：{command('serve')}")
     return 0
 
 
@@ -86,7 +86,7 @@ def cmd_check(args) -> int:
         import akshare  # noqa: F401
     except ImportError:
         if "akshare" in cfg.settings["sources"]:
-            print("提醒：没有安装 akshare，真实数据跑不了。运行 pip install -r requirements.txt")
+            print("提醒：没有安装 akshare，真实数据跑不了。重新运行一键安装（install.sh / install.ps1），或 pip install -r requirements.txt")
     return 1 if problems else 0
 
 

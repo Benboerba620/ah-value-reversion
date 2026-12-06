@@ -1,0 +1,57 @@
+# 安装说明（写给 AI 代理）
+
+用户对你说「帮我安装 https://github.com/Benboerba620/ah-value-reversion」时，按下面做。用户多半不写代码，过程中用大白话告诉他在做什么，不要让他自己敲命令，除非某一步必须他本人操作（例如系统弹窗要点「安装」）。
+
+## 1. 问一句装在哪
+
+默认装在当前文件夹下的 `ah-value-reversion/`。用户没意见就直接装，不要再问别的。
+
+## 2. 运行一键安装脚本，不让它最后自动打开看板
+
+安装脚本会自己找或装 Python、下载项目、建独立环境 `.venv`、装依赖、检查配置、生成演示结果。它最后会启动看板网页并一直占着终端，所以给它加上「不打开看板」：
+
+Windows（PowerShell）：
+
+```powershell
+$env:AVR_NO_SERVE = "1"
+irm https://raw.githubusercontent.com/Benboerba620/ah-value-reversion/main/install.ps1 | iex
+```
+
+macOS / Linux：
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/Benboerba620/ah-value-reversion/main/install.sh | bash -s -- --no-serve
+```
+
+已经把项目下载好了的话，在项目文件夹里运行 `bash install.sh --no-serve`（Windows：先设 `$env:AVR_NO_SERVE = "1"`，再运行 `powershell -ExecutionPolicy Bypass -File install.ps1`）。
+
+脚本最后打印「装好了」就是成功。失败时它会用中文说是哪一步、怎么办。常见情况：
+
+| 现象 | 处理 |
+|---|---|
+| Mac 弹窗要装「命令行开发者工具」 | 请用户点「安装」，装完你再运行一次脚本 |
+| Windows 没有 Python，也没有 winget | 请用户到 python.org 装 Python 3.12，勾选「Add python.exe to PATH」，然后新开一个 PowerShell 再运行 |
+| 下载 GitHub 失败 | 网络问题。问用户有没有代理；或请用户在浏览器下载 ZIP 解压后，你在解压出的文件夹里运行脚本 |
+| pip 装依赖失败 | 脚本会自动换清华镜像重试一次；还失败就把报错原文给用户看，并查 `requirements.txt` 里哪个包装不上 |
+
+不要用 `sudo pip`，也不要把依赖装进系统 Python。
+
+## 3. 在后台打开看板，把地址给用户
+
+在项目文件夹里，用后台方式启动（不要阻塞你自己的会话）：
+
+- Windows：`.venv\Scripts\python.exe -m avr serve --open`
+- macOS / Linux：`.venv/bin/python -m avr serve --open`
+
+地址是 <http://127.0.0.1:8765/>。端口被占用时加 `--port 8766`。
+
+## 4. 告诉用户接下来能做什么
+
+用三四句话说清：
+
+- 现在看到的是 12 家虚构公司的演示，用来看懂五步漏斗。
+- 想看真实的 A 股和港股：让你跑 `run --limit 20` 先试 20 只（约 1 分钟），满意再跑完整股票池（第一次约 15~20 分钟）。
+- 以后打开看板：Windows 双击 `avr.bat`，Mac 在终端运行 `./avr.sh`。
+- 想改规则、加数据源、查「为什么便宜」，直接用大白话跟你说。做法见项目里的 `AGENTS.md`。
+
+装好之后的所有操作都按 `AGENTS.md` 做。

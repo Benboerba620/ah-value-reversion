@@ -4,14 +4,15 @@
 
 ## 先知道这几件事
 
-- 运行环境：Python 3.9+，在仓库根目录执行命令。依赖：`pip install -r requirements.txt`。
+- 运行环境：Python 3.9+，在仓库根目录执行命令。还没安装的，按 `INSTALL-FOR-AI.md` 装。
+- 用一键安装装的，依赖在项目里的 `.venv`：下面的 `python` 一律换成 `.venv/bin/python`（Windows：`.venv\Scripts\python.exe`）。用户自己敲命令时，告诉他用 `./avr.sh <命令>`（Windows：`.\avr.bat <命令>`），效果和 `python -m avr <命令>` 一样。
 - 入口只有一个：`python -m avr <命令>`。
   - `demo` 用虚构数据生成演示结果（不联网）
   - `run` 用真实数据跑（`--limit 20` 只跑前 20 只试一下，`--symbols 600519 00700` 只跑指定股票）
   - `serve` 打开看板（`--demo` 看演示，`--open` 自动开浏览器）
   - `check` 检查配置和原因卡
   - `probe <代码>` 看某只股票从各数据源取到了什么
-- 改完任何东西都跑：`python -m avr check` 和 `python -m pytest -q`。两个都通过才算改完。
+- 改完任何东西都跑：`python -m avr check` 和 `python -m pytest -q`（测试要先装 `requirements-dev.txt`）。两个都通过才算改完。
 - 一个数只写在一个地方：所有门槛都在 `config/rules.yaml`，数据和运行设置在 `config/settings.yaml`。不要在代码里另写一个门槛数字。
 
 ## 用户要改规则
@@ -58,6 +59,7 @@
 ## 目录
 
 ```
+install.sh / install.ps1 一键安装；avr.sh / avr.bat 装好后的快捷入口
 config/rules.yaml       所有门槛（用户最常改的文件）
 config/settings.yaml    股票池、数据源顺序、缓存、端口
 avr/pipeline.py         完整流程：股票池 → 逐步筛选 → 回放 → 写结果

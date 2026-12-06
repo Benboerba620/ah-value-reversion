@@ -1,0 +1,96 @@
+#!/usr/bin/env bash
+# 一键安装（macOS / Linux）
+#
+#   curl -fsSL https://raw.githubusercontent.com/Benboerba620/ah-value-reversion/main/install.sh | bash
+#
+# 也可以在下载好的项目文件夹里运行：bash install.sh
+# 做的事：找 Python 3.9+ → 下载项目（已在项目里就跳过）→ 建独立的 Python 环境 .venv
+#        → 装依赖 → 检查配置 → 生成演示结果 → 打开看板。
+# 不想最后自动打开看板（例如让 AI 代装时）：加 --no-serve，或设环境变量 AVR_NO_SERVE=1。
+# 卸载：删掉整个项目文件夹即可，不会改动系统里的任何东西。
+set -u
+
+REPO="Benboerba620/ah-value-reversion"
+NAME="ah-value-reversion"
+MIRROR="https://pypi.tuna.tsinghua.edu.cn/simple"
+SERVE=1
+for a in "$@"; do [ "$a" = "--no-serve" ] && SERVE=0; done
+[ "${AVR_NO_SERVE:-0}" = "1" ] && SERVE=0
+
+say() { printf '\n==> %s\n' "$1"; }
+fail() { printf '\n[没装好] %s\n' "$1" >&2; exit 1; }
+
+# 1. 找 Python 3.9 或更新的版本
+say "第 1 步：找 Python 3.9+"
+PY=""
+for c in python3 python; do
+  if command -v "$c" >/dev/null 2>&1 &&
+     "$c" -c 'import sys; sys.exit(0 if sys.version_info >= (3, 9) else 1)' >/dev/null 2>&1; then
+    PY="$c"; break
+  fi
+done
+if [ -z "$PY" ]; then
+  if [ "$(uname)" = "Darwin" ]; then
+    fail "没找到可用的 Python。Mac 上：如果刚才弹出窗口让你安装「命令行开发者工具」，点「安装」，装完再运行一次这条命令；或者到 https://www.python.org/downloads/ 下载安装 Python 3.12，再运行一次。"
+  fi
+  fail "没找到 Python 3.9+。请先安装（Ubuntu/Debian：sudo apt install python3 python3-venv），再运行一次。"
+fi
+echo "用 $("$PY" --version 2>&1)（$(command -v "$PY")）"
+
+# 2. 拿到项目文件
+say "第 2 步：准备项目文件"
+HERE=""
+if [ -f "./avr/__init__.py" ]; then
+  HERE="$(pwd)"
+elif [ -n "${BASH_SOURCE:-}" ] && [ -f "$(dirname "${BASH_SOURCE[0]}")/avr/__init__.py" ]; then
+  HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+elif [ -f "./$NAME/avr/__init__.py" ]; then
+  HERE="$(pwd)/$NAME"
+  echo "已有 $HERE，直接用它（要更新代码：cd 进去运行 git pull）"
+else
+  if git --version >/dev/null 2>&1; then
+    git clone --depth 1 "https://github.com/$REPO.git" "$NAME" || fail "下载失败（git clone）。检查网络后再运行一次；连不上 GitHub 可以挂代理。"
+  else
+    echo "没有 git，改为下载压缩包"
+    curl -fsSL "https://codeload.github.com/$REPO/tar.gz/refs/heads/main" | tar xz ||
+      fail "下载失败。检查网络后再运行一次；连不上 GitHub 可以挂代理。"
+    mv "$NAME-main" "$NAME"
+  fi
+  HERE="$(pwd)/$NAME"
+fi
+cd "$HERE" || fail "进不去 $HERE"
+echo "项目在：$HERE"
+
+# 3. 独立的 Python 环境，不影响系统里的其他软件
+say "第 3 步：建立独立的 Python 环境（.venv）"
+if [ ! -x ".venv/bin/python" ]; then
+  "$PY" -m venv .venv || fail "建不了 Python 环境。Ubuntu/Debian 请先运行：sudo apt install python3-venv"
+fi
+VPY="$HERE/.venv/bin/python"
+
+say "第 4 步：安装依赖（第一次约 1~3 分钟）"
+"$VPY" -m pip install -q --upgrade pip >/dev/null 2>&1 || true
+if ! "$VPY" -m pip install -q -r requirements.txt; then
+  echo "从默认源安装失败，换清华镜像再试一次"
+  "$VPY" -m pip install -q -r requirements.txt -i "$MIRROR" || fail "依赖装不上。把上面的报错发给你的 AI 或提 issue。"
+fi
+
+say "第 5 步：检查配置、生成演示结果"
+"$VPY" -m avr check || fail "配置检查没通过，看上面的说明。"
+"$VPY" -m avr demo || fail "生成演示结果失败，看上面的报错。"
+chmod +x avr.sh 2>/dev/null || true
+
+cat <<EOF
+
+装好了。以后在项目文件夹里这样用：
+  cd "$HERE"
+  ./avr.sh                    打开看板（有真实结果看真实的，没有就看演示）
+  ./avr.sh run --limit 20     用真实数据试跑 20 只
+  ./avr.sh run                跑完整股票池（第一次约 15~20 分钟）
+  ./avr.sh check              改完规则后检查
+EOF
+
+if [ "$SERVE" = "1" ]; then
+  say "打开看板（按 Ctrl+C 关闭）"
+  exec "$VPY" -m avr serve --open
+fi

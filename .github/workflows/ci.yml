@@ -11,6 +11,7 @@ jobs:
           - { os: ubuntu-latest, python: "3.12" }
           - { os: macos-latest, python: "3.12" }
           - { os: windows-latest, python: "3.12" }
+          - { os: windows-latest, python: "3.13" }
     env:
       PYTHONUTF8: "1"
     steps:
@@ -22,3 +23,52 @@ jobs:
       - run: python -m avr check
       - run: python -m avr demo
       - run: python -m pytest -q
+
+  # 一键安装：在干净的机器上真跑一遍安装脚本（不打开看板）
+  install-unix:
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@v5
+      - run: bash install.sh --no-serve
+      - run: ./avr.sh check
+
+  install-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: 双击 install.bat 的等价做法（Windows PowerShell 5.1，读带 BOM 的脚本文件）
+        shell: cmd
+        run: |
+          set AVR_NO_SERVE=1
+          powershell -NoProfile -ExecutionPolicy Bypass -File install.ps1
+          if not exist .venv\Scripts\python.exe exit /b 1
+      - name: avr.bat 能用
+        shell: cmd
+        run: |
+          call avr.bat check || exit /b 1
+          call avr.bat --version || exit /b 1
+      - name: irm | iex 的等价做法（脚本当成字符串执行，开头带 BOM 字符）
+        shell: powershell
+        run: |
+          $env:AVR_NO_SERVE = '1'
+          $text = [Text.Encoding]::UTF8.GetString([IO.File]::ReadAllBytes("$PWD\install.ps1"))
+          if ($text[0] -ne [char]0xFEFF) { throw 'test setup: BOM missing' }
+          Invoke-Expression $text
+          if ($LASTEXITCODE -ne 0) { throw 'install via iex failed' }
+      - name: 在空文件夹里运行、且没有 git（走下载压缩包那条路，下载的是 GitHub 上 main 的代码）
+        shell: powershell
+        run: |
+          $env:AVR_NO_SERVE = '1'
+          $env:Path = ($env:Path -split ';' | Where-Object { $_ -and -not (Test-Path (Join-Path $_ 'git.exe')) }) -join ';'
+          if (Get-Command git -ErrorAction SilentlyContinue) { throw 'test setup: git still on PATH' }
+          $text = [IO.File]::ReadAllText("$PWD\install.ps1")
+          $fresh = Join-Path $env:RUNNER_TEMP 'fresh'
+          New-Item -ItemType Directory -Force $fresh | Out-Null
+          Set-Location $fresh
+          Invoke-Expression $text
+          if ($LASTEXITCODE -ne 0) { throw 'install from zip failed' }
+          if (-not (Test-Path "$fresh\ah-value-reversion\.venv\Scripts\python.exe")) { throw 'venv missing' }

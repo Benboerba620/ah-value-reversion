@@ -17,6 +17,7 @@ from pathlib import Path
 from typing import Any, Optional, Tuple
 from urllib.parse import unquote, urlparse
 
+from . import command
 from .config import Config
 from .symbols import normalize
 
@@ -100,7 +101,7 @@ def make_handler(cfg: Config, demo: bool):
             if path == "/api/run":
                 f = data_dir / "run.json"
                 if not f.exists():
-                    self._json(404, {"error": "还没有结果，先运行 python -m avr run 或 python -m avr demo"})
+                    self._json(404, {"error": f"还没有结果，先运行 {command('run')} 或 {command('demo')}"})
                     return
                 data = json.loads(f.read_text(encoding="utf-8"))
                 data["serving_mode"] = mode
@@ -145,7 +146,7 @@ def serve(cfg: Config, host: str, port: int, demo: bool = False, open_browser: b
     try:
         httpd = make_server(cfg, host, port, demo)
     except OSError as exc:
-        print(f"端口 {port} 打不开（{exc}）。换一个：python -m avr serve --port 8766", file=sys.stderr)
+        print(f"端口 {port} 打不开（{exc}）。换一个：{command('serve --port 8766')}", file=sys.stderr)
         sys.exit(1)
     data_dir, mode = httpd.avr_data_dir, httpd.avr_mode  # type: ignore[attr-defined]
     label = "演示数据（虚构）" if mode == "demo" else "真实数据"
