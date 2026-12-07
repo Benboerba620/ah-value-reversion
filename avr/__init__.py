@@ -1,4 +1,4 @@
-"""策略可视化：A/H 股价值回归策略演示看板（ah-value-reversion）。"""
+"""策略可视化：A/H 股价值回归策略演示看板（strategy-visualizer）。"""
 import os
 import sys
 import warnings

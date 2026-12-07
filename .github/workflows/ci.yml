@@ -98,7 +98,7 @@ jobs:
           Set-Location $dir
           irm "https://raw.githubusercontent.com/${{ github.repository }}/${{ github.sha }}/install.ps1" | iex
           if ($LASTEXITCODE -ne 0) { throw 'install via irm | iex failed' }
-          if (-not (Test-Path "$dir\ah-value-reversion\.venv\Scripts\python.exe")) { throw 'venv missing' }
+          if (-not (Test-Path "$dir\strategy-visualizer\.venv\Scripts\python.exe")) { throw 'venv missing' }
       - name: 在空文件夹里运行、且没有 git（走下载压缩包那条路，下载的是 GitHub 上 main 的代码）
         shell: powershell
         run: |
@@ -111,4 +111,4 @@ jobs:
           Set-Location $fresh
           Invoke-Expression $text
           if ($LASTEXITCODE -ne 0) { throw 'install from zip failed' }
-          if (-not (Test-Path "$fresh\ah-value-reversion\.venv\Scripts\python.exe")) { throw 'venv missing' }
+          if (-not (Test-Path "$fresh\strategy-visualizer\.venv\Scripts\python.exe")) { throw 'venv missing' }

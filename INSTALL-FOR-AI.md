@@ -1,10 +1,10 @@
 # 安装说明（写给 AI 代理）
 
-用户对你说「帮我安装 https://github.com/Benboerba620/ah-value-reversion」时，按下面做。用户多半不写代码，过程中用大白话告诉他在做什么，不要让他自己敲命令，除非某一步必须他本人操作（例如系统弹窗要点「安装」）。
+用户对你说「帮我安装 https://github.com/Benboerba620/strategy-visualizer」时，按下面做。用户多半不写代码，过程中用大白话告诉他在做什么，不要让他自己敲命令，除非某一步必须他本人操作（例如系统弹窗要点「安装」）。
 
 ## 1. 问一句装在哪
 
-默认装在当前文件夹下的 `ah-value-reversion/`。用户没意见就直接装，不要再问别的。
+默认装在当前文件夹下的 `strategy-visualizer/`。用户没意见就直接装，不要再问别的。
 
 ## 2. 运行一键安装脚本，不让它最后自动打开看板
 
@@ -14,13 +14,13 @@ Windows（PowerShell）：
 
 ```powershell
 $env:AVR_NO_SERVE = "1"
-irm https://raw.githubusercontent.com/Benboerba620/ah-value-reversion/main/install.ps1 | iex
+irm https://raw.githubusercontent.com/Benboerba620/strategy-visualizer/main/install.ps1 | iex
 ```
 
 macOS / Linux：
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/Benboerba620/ah-value-reversion/main/install.sh | bash -s -- --no-serve
+curl -fsSL https://raw.githubusercontent.com/Benboerba620/strategy-visualizer/main/install.sh | bash -s -- --no-serve
 ```
 
 已经把项目下载好了的话，在项目文件夹里运行 `bash install.sh --no-serve`（Windows PowerShell：先设 `$env:AVR_NO_SERVE = "1"`，再运行 `.\install.bat`）。

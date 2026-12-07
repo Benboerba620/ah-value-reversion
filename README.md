@@ -2,13 +2,13 @@
 
 # 策略可视化
 
-A 股和港股「价值回归」策略的可视化演示（仓库名 ah-value-reversion）
+把一套投资策略的选股、买卖和回放画出来（英文名 strategy-visualizer）。内置案例：A 股和港股的「价值回归」
 
 **找出估值跌到自身历史低位、现金流还健康的 A 股和港股，用 PE–ROIC 四象限和 PB 十年区间看清谁又便宜又能赚钱，让 AI 查清「为什么便宜」，再写下自己的假设持续跟踪。**
 
 免费数据（非实时）· 不用注册 · 不用写代码，跟你的 AI 说人话就能装、能改
 
-[![CI](https://github.com/Benboerba620/ah-value-reversion/actions/workflows/ci.yml/badge.svg)](https://github.com/Benboerba620/ah-value-reversion/actions/workflows/ci.yml)
+[![CI](https://github.com/Benboerba620/strategy-visualizer/actions/workflows/ci.yml/badge.svg)](https://github.com/Benboerba620/strategy-visualizer/actions/workflows/ci.yml)
 [![Python 3.9+](https://img.shields.io/badge/python-3.9%2B-blue)](https://www.python.org/downloads/)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
@@ -32,7 +32,7 @@ A 股和港股「价值回归」策略的可视化演示（仓库名 ah-value-re
 
 ### 1. 安装：对 AI 说一句话
 
-> 帮我安装 https://github.com/Benboerba620/ah-value-reversion
+> 帮我安装 https://github.com/Benboerba620/strategy-visualizer
 
 AI 会自己准备 Python 环境、下载项目、安装、检查，装入项目自带的数据快照，最后在浏览器里打开看板。第一次大约 3~6 分钟。中途如果电脑弹窗让你确认安装什么（比如 Mac 的「命令行开发者工具」），点同意就行。
 
@@ -103,7 +103,7 @@ AI 会按项目里写给它的说明（[AGENTS.md](AGENTS.md)）去改。改错�
 
 改完重跑，看板上的漏斗、个股回放和「规则」页都按新规则重新画；规则文件改了还没重跑时，「规则」页顶部会提醒。换股票池后看板只显示新股票池的结果，想回到自带快照，说「装回自带的数据快照」。
 
-能看到什么、看不到什么：回放是**一只一只股票**按规则模拟过去 5 年的买卖，不是整个组合的回测；策略的骨架是固定的（估值低位 → 行业 → 现金流 → 网格买入），门槛和步骤能改，换成完全不同的策略（比如趋势跟随）要重写回放部分；股票只支持 A 股和港股。
+能看到什么、看不到什么：回放是**一只一只股票**按规则模拟过去 5 年的买卖，不是整个组合的回测；现在内置的案例是价值回归（估值低位 → 行业 → 现金流 → 网格买入），门槛和步骤能改；趋势跟随这类别的策略还没有内置，要另写买卖部分；股票只支持 A 股和港股。
 
 ---
 
@@ -187,7 +187,7 @@ Tushare 数据源已经写好（`avr/sources/tushare_source.py`）：提供 A �
 
 **还没有自己的投研系统**：可以装 [AI Workspace Hub](https://github.com/Benboerba620/ai-workspace-hub)。它的安装步骤会把本项目装进工作区的 `tools/value-reversion/`，网页看板的「信号」页直接显示这里的筛选结果，点一只股票看它的持仓、假设和研究，也能跳回本看板看详情。装在 Hub 里时，假设写在 Hub 的 `hypothesis/`，本看板的「跟踪」页改成指向 Hub。
 
-**已经有自己的投研系统**：本项目单独装好就行，你的系统按下面任一种方式读结果。对你的 AI 说「把 ah-value-reversion 的筛选结果接进我的系统」，它会照这里做。
+**已经有自己的投研系统**：本项目单独装好就行，你的系统按下面任一种方式读结果。对你的 AI 说「把 strategy-visualizer 的筛选结果接进我的系统」，它会照这里做。
 
 | 方式 | 读什么 | 适合 |
 |---|---|---|
