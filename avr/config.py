@@ -242,7 +242,7 @@ def load(config_dir: Optional[Path] = None, root: Optional[Path] = None) -> Conf
 
     # 自己加的规则可以在 rules.yaml 顶层放一段同名参数
     _check(rules, RULES_SCHEMA, "rules", errors, extra_ok=set(available_rules()))
-    # hub_workspace 可选：价值回归装在 Hub 工作区外时，写 Hub 工作区路径（见 avr/hub.py）
+    # hub_workspace 可选：本项目装在 Hub 工作区外时，写 Hub 工作区路径（见 avr/hub.py）
     _check(settings, SETTINGS_SCHEMA, "settings", errors, extra_ok={"hub_workspace"})
     if settings.get("hub_workspace") is not None and not isinstance(settings.get("hub_workspace"), str):
         errors.append("settings.hub_workspace 应该是一个文件夹路径（文字），或者不写")

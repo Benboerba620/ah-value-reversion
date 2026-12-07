@@ -103,7 +103,7 @@ def test_server_endpoints(server):
     assert get(server + "/api/stock/../../etc")[0] == 400
     assert get(server + "/api/stock/600519.SH")[0] == 404
     code, ctype, body = get(server + "/")
-    assert code == 200 and "text/html" in ctype and "价值回归看板".encode() in body
+    assert code == 200 and "text/html" in ctype and "策略可视化".encode() in body
     for f, t in (("/app.js", "application/javascript"), ("/style.css", "text/css"),
                  ("/vendor/lightweight-charts-4.2.3.js", "application/javascript")):
         code, ctype, _ = get(server + f)

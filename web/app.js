@@ -1,4 +1,4 @@
-/* 价值回归看板前端：读 /api/*，不改任何数据。所有外部文字都经过 esc() 转义。
+/* 策略可视化看板前端：读 /api/*，不改任何数据。所有外部文字都经过 esc() 转义。
    图：时间序列用 Lightweight Charts；四象限、区间、柱状图是手写 SVG（不引入新的库）。 */
 (function () {
   "use strict";
@@ -777,7 +777,7 @@
         ${t.body ? `<div class="topic__body">${esc(t.body)}</div>` : ""}</div>`;
     }).join("");
     const hubPanel = hub ? `<div class="panel"><h2>假设写在 Hub 里</h2>
-        <p>价值回归已接入 AI Workspace Hub（<code>${esc(hub.root)}</code>）。假设、证据和研究都写在 Hub 工作区：假设在 <code>hypothesis/</code>，确定性写在每条假设文件顶部。在 Hub 看板点开一只股票，能看到挂在它下面的假设、确定性和研究。</p>
+        <p>本看板已接入 AI Workspace Hub（<code>${esc(hub.root)}</code>）。假设、证据和研究都写在 Hub 工作区：假设在 <code>hypothesis/</code>，确定性写在每条假设文件顶部。在 Hub 看板点开一只股票，能看到挂在它下面的假设、确定性和研究。</p>
         <p>对 AI 说：「给上汽集团建一条假设，按 Hub 的假设模板写，linked_entities 写 600104.SH。」</p>
         <p><a href="${esc(hub.url)}" target="_blank" rel="noopener noreferrer">打开 Hub 看板 ↗</a>（要先在 Hub 的 hub-ui 文件夹运行 <code>npm start</code>）</p>
         ${topics.length ? `<p class="hint">下面是接入 Hub 前在 tracking/ 里写的跟踪，不会自动搬过去；要搬就让 AI 按 Hub 的假设模板重写。</p>` : ""}</div>` : "";

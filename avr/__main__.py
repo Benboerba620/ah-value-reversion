@@ -209,7 +209,7 @@ def main(argv=None) -> int:
             stream.reconfigure(errors="replace")  # type: ignore[attr-defined]
         except (AttributeError, ValueError):
             pass
-    parser = argparse.ArgumentParser(prog="python -m avr", description="A/H 股价值回归看板")
+    parser = argparse.ArgumentParser(prog="python -m avr", description="策略可视化：A/H 股价值回归")
     parser.add_argument("--version", action="version", version=__version__)
     sub = parser.add_subparsers(dest="cmd")
     sub.add_parser("demo", help="没网时用虚构数据生成演示结果")

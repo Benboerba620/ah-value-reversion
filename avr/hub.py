@@ -1,10 +1,10 @@
 """接入 AI Workspace Hub 的模式。
 
-价值回归装在 Hub 工作区里时（Hub 安装说明 Step 6.5 把它放在 <工作区>/tools/value-reversion），
+本项目装在 Hub 工作区里时（Hub 安装说明 Step 6.5 把它放在 <工作区>/tools/value-reversion），
 假设只写在 Hub 的 hypothesis/，不写这里的 tracking/。规则正本：Hub 的 system/integrations/object-model.md「公司视图和信号」。
 
 怎么判断接入了 Hub：
-1. settings.yaml 里写了 hub_workspace: <Hub 工作区路径>（价值回归装在别处、用 HUB_AVR_DIR 指过去时写这一项）；
+1. settings.yaml 里写了 hub_workspace: <Hub 工作区路径>（本项目装在别处、用 HUB_AVR_DIR 指过去时写这一项）；
 2. 没写时，本项目在 <某文件夹>/tools/value-reversion，且 <某文件夹>/workspace/workspace-config.md 存在。
 单独使用时两条都不满足，一切照旧。
 """
