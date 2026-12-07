@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # 一键安装（macOS / Linux）
 #
-#   curl -fsSL https://raw.githubusercontent.com/Benboerba620/strategy-visualizer/main/install.sh | bash
+#   curl -fsSL https://raw.githubusercontent.com/Benboerba620/visual-stock/main/install.sh | bash
 #
 # 也可以在下载好的项目文件夹里运行：bash install.sh
 # 做的事：找 Python 3.9+ → 下载项目（已在项目里就跳过）→ 建独立的 Python 环境 .venv
@@ -10,8 +10,8 @@
 # 卸载：删掉整个项目文件夹即可，不会改动系统里的任何东西。
 set -u
 
-REPO="Benboerba620/strategy-visualizer"
-NAME="strategy-visualizer"
+REPO="Benboerba620/visual-stock"
+NAME="visual-stock"
 MIRROR="https://pypi.tuna.tsinghua.edu.cn/simple"
 SERVE=1
 for a in "$@"; do [ "$a" = "--no-serve" ] && SERVE=0; done

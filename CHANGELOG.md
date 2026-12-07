@@ -3,7 +3,7 @@
 ## 未发布
 
 ### 改动
-- 项目改名「策略可视化」，英文名和 GitHub 仓库改成 `strategy-visualizer`（旧地址 `ah-value-reversion` 会自动跳转）。价值回归是内置的第一个案例。安装脚本默认装到 `strategy-visualizer/` 文件夹。命令 `python -m avr`、定时任务名和装进 Hub 的目录 `tools/value-reversion` 不变，已经装好的不受影响。
+- 项目改名「策略可视化」，英文名和 GitHub 仓库改成 `visual-stock`（旧地址 `ah-value-reversion`、`strategy-visualizer` 都会自动跳转）。价值回归是内置的第一个案例。安装脚本默认装到 `visual-stock/` 文件夹。命令 `python -m avr`、定时任务名和装进 Hub 的目录 `tools/value-reversion` 不变，已经装好的不受影响。
 - README「改规则」加上换股票池的说法，并写明能看到什么：回放是一只一只股票的模拟，不是组合回测；策略骨架固定，门槛和步骤能改；只支持 A 股和港股。AGENTS.md 新增「用户要换股票池」一节。
 
 ## 0.2.4 - 2026-12-07

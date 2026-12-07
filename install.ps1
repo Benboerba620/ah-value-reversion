@@ -1,6 +1,6 @@
 # 一键安装（Windows）。在 PowerShell 里粘贴运行：
 #
-#   irm https://raw.githubusercontent.com/Benboerba620/strategy-visualizer/main/install.ps1 | iex
+#   irm https://raw.githubusercontent.com/Benboerba620/visual-stock/main/install.ps1 | iex
 #
 # 也可以在下载好的项目文件夹里双击 install.bat。
 # 做的事：找 Python 3.9+（没有就用 winget 装 Python 3.12）→ 下载项目（已在项目里就跳过）
@@ -11,8 +11,8 @@
 function Install-AhValueReversion {
     $ErrorActionPreference = 'Continue'
     $ProgressPreference = 'SilentlyContinue'
-    $Repo = 'Benboerba620/strategy-visualizer'
-    $Name = 'strategy-visualizer'
+    $Repo = 'Benboerba620/visual-stock'
+    $Name = 'visual-stock'
     $Mirror = 'https://pypi.tuna.tsinghua.edu.cn/simple'
     $env:PYTHONUTF8 = '1'
     try { [Console]::OutputEncoding = [Text.Encoding]::UTF8 } catch {}
@@ -136,7 +136,7 @@ function Install-AhValueReversion {
     } catch {
         if ("$_" -ne 'AVR_INSTALL_FAILED') {
             Write-Host "`n[没装好] 出了意外：$_" -ForegroundColor Red
-            Write-Host '把上面的内容发给你的 AI 或提 issue：https://github.com/Benboerba620/strategy-visualizer/issues'
+            Write-Host '把上面的内容发给你的 AI 或提 issue：https://github.com/Benboerba620/visual-stock/issues'
         }
         $global:LASTEXITCODE = 1
     }

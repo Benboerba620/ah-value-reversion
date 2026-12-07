@@ -2,13 +2,13 @@
 
 # 策略可视化
 
-把一套投资策略的选股、买卖和回放画出来（英文名 strategy-visualizer）。内置案例：A 股和港股的「价值回归」
+把一套投资策略的选股、买卖和回放画出来（英文名 visual-stock）。内置案例：A 股和港股的「价值回归」
 
 **找出估值跌到自身历史低位、现金流还健康的 A 股和港股，用 PE–ROIC 四象限和 PB 十年区间看清谁又便宜又能赚钱，让 AI 查清「为什么便宜」，再写下自己的假设持续跟踪。**
 
 免费数据（非实时）· 不用注册 · 不用写代码，跟你的 AI 说人话就能装、能改
 
-[![CI](https://github.com/Benboerba620/strategy-visualizer/actions/workflows/ci.yml/badge.svg)](https://github.com/Benboerba620/strategy-visualizer/actions/workflows/ci.yml)
+[![CI](https://github.com/Benboerba620/visual-stock/actions/workflows/ci.yml/badge.svg)](https://github.com/Benboerba620/visual-stock/actions/workflows/ci.yml)
 [![Python 3.9+](https://img.shields.io/badge/python-3.9%2B-blue)](https://www.python.org/downloads/)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
@@ -32,7 +32,7 @@
 
 ### 1. 安装：对 AI 说一句话
 
-> 帮我安装 https://github.com/Benboerba620/strategy-visualizer
+> 帮我安装 https://github.com/Benboerba620/visual-stock
 
 AI 会自己准备 Python 环境、下载项目、安装、检查，装入项目自带的数据快照，最后在浏览器里打开看板。第一次大约 3~6 分钟。中途如果电脑弹窗让你确认安装什么（比如 Mac 的「命令行开发者工具」），点同意就行。
 
@@ -187,7 +187,7 @@ Tushare 数据源已经写好（`avr/sources/tushare_source.py`）：提供 A �
 
 **还没有自己的投研系统**：可以装 [AI Workspace Hub](https://github.com/Benboerba620/ai-workspace-hub)。它的安装步骤会把本项目装进工作区的 `tools/value-reversion/`，网页看板的「信号」页直接显示这里的筛选结果，点一只股票看它的持仓、假设和研究，也能跳回本看板看详情。装在 Hub 里时，假设写在 Hub 的 `hypothesis/`，本看板的「跟踪」页改成指向 Hub。
 
-**已经有自己的投研系统**：本项目单独装好就行，你的系统按下面任一种方式读结果。对你的 AI 说「把 strategy-visualizer 的筛选结果接进我的系统」，它会照这里做。
+**已经有自己的投研系统**：本项目单独装好就行，你的系统按下面任一种方式读结果。对你的 AI 说「把 visual-stock 的筛选结果接进我的系统」，它会照这里做。
 
 | 方式 | 读什么 | 适合 |
 |---|---|---|

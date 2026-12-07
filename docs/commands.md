@@ -7,7 +7,7 @@
 Windows：开始菜单搜「PowerShell」打开，粘贴回车：
 
 ```powershell
-irm https://raw.githubusercontent.com/Benboerba620/strategy-visualizer/main/install.ps1 | iex
+irm https://raw.githubusercontent.com/Benboerba620/visual-stock/main/install.ps1 | iex
 ```
 
 或者在 GitHub 页面点绿色「Code」→「Download ZIP」，解压后双击 `install.bat`。
@@ -15,10 +15,10 @@ irm https://raw.githubusercontent.com/Benboerba620/strategy-visualizer/main/inst
 Mac / Linux：打开「终端」，粘贴回车：
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/Benboerba620/strategy-visualizer/main/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/Benboerba620/visual-stock/main/install.sh | bash
 ```
 
-安装脚本做的事：没有 Python 时帮你装（Windows 用系统自带的 winget；Mac 会提示你装）→ 下载项目到当前文件夹下的 `strategy-visualizer` → 建独立的 Python 环境 `.venv`（不影响电脑上的其他软件）→ 装依赖（默认源失败自动换清华镜像）→ 检查 → 装入项目自带的数据快照（350 只的真实结果；快照缺失时现取 20 家典型公司，再取不到才生成虚构公司的演示结果）→ 打开看板。不想最后自动打开看板：Mac 加 `--no-serve`，Windows 先运行 `$env:AVR_NO_SERVE = "1"`。
+安装脚本做的事：没有 Python 时帮你装（Windows 用系统自带的 winget；Mac 会提示你装）→ 下载项目到当前文件夹下的 `visual-stock` → 建独立的 Python 环境 `.venv`（不影响电脑上的其他软件）→ 装依赖（默认源失败自动换清华镜像）→ 检查 → 装入项目自带的数据快照（350 只的真实结果；快照缺失时现取 20 家典型公司，再取不到才生成虚构公司的演示结果）→ 打开看板。不想最后自动打开看板：Mac 加 `--no-serve`，Windows 先运行 `$env:AVR_NO_SERVE = "1"`。
 
 ## 日常命令
 

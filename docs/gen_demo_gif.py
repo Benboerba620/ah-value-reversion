@@ -33,7 +33,7 @@ SHOT_W, SHOT_H = 1280, 800      # 截图窗口
 OUT_W = 960                     # 动图宽度
 BAR_H = 92                      # 顶部说明条高度
 BG, FG, MUTED, ACCENT = (15, 23, 42), (226, 232, 240), (148, 163, 184), (96, 165, 250)
-REPO = "https://github.com/Benboerba620/strategy-visualizer"
+REPO = "https://github.com/Benboerba620/visual-stock"
 
 # (页面, 标题, 小字说明, 停留毫秒)。页面为 None 表示文字卡片。
 # 「{top}」会换成排名第一的股票代码
