@@ -59,6 +59,10 @@ cache_hours:
 # 同时下载几只股票。免费接口对频率敏感，不建议超过 4。
 workers: 3
 
+# 接入 AI Workspace Hub（可选）。装在 Hub 工作区的 tools/value-reversion 里会自动认出来，不用写。
+# 装在别处、启动 Hub 时用 HUB_AVR_DIR 指过来的，在这里写 Hub 工作区路径；写了以后假设写到 Hub 的 hypothesis/。
+# hub_workspace: ~/my-ai-workspace
+
 # 网页服务
 server:
   host: 127.0.0.1

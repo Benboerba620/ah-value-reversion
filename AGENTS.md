@@ -63,6 +63,8 @@
 
 ## 用户要开跟踪、写假设（跟踪）
 
+**先看是不是接入了 Hub**：跑 `python -m avr check`，输出里有「接入 Hub：<路径>」就是接入了（判断方法见 `avr/hub.py` 开头）。接入了 Hub 时，**不要在 `tracking/` 新开跟踪**：假设按 Hub 的规则写进 Hub 工作区的 `hypothesis/`（模板和字段见 Hub 的 `system/integrations/hypothesis-tracker.md` 和 `system/integrations/object-model.md`），顶部 `linked_entities` 写股票代码，例如 `600104.SH`、`00700.HK`。`tracking/` 里已有的旧跟踪不动，用户要搬再按 Hub 模板重写。下面这一节只适用于没接入 Hub、单独使用的情况。
+
 原因卡是你的初步扫描；跟踪是用户自己的持续研究。一份跟踪是 `tracking/<名字>.md`，格式见 `avr/tracking.py` 开头，`tracking/example-*.md` 是示例。
 
 - **开跟踪**：和用户一起定假设。每条假设写三件事：`text` 假设是什么、`verify` 怎么验证（看哪个数据、哪份报告）、`wrong_if` 什么情况说明想错了。先提 2~4 条给用户挑，用户点头再写进文件。假设要能被事实检验，不写「公司很好」这种验证不了的话。

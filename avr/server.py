@@ -124,8 +124,12 @@ def make_handler(cfg: Config, demo: bool):
                 # 每次请求现读文件：改完跟踪刷新看板就能看到，不用重跑
                 from .tracking import load_topics
 
+                from .hub import HUB_URL, locate
+
                 topics, problems = load_topics(cfg.root / "tracking")
-                self._json(200, {"topics": topics, "problems": problems})
+                hub, hub_problem = locate(cfg)
+                self._json(200, {"topics": topics, "problems": problems + ([hub_problem] if hub_problem else []),
+                                 "hub": {"root": str(hub), "url": HUB_URL} if hub else None})
                 return
             if path == "/api/rules":
                 # parsed：文件现状解析后的结果，看板拿它和这次结果用的规则比，提示「改了还没重跑」

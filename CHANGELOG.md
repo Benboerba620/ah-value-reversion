@@ -1,5 +1,10 @@
 # 更新记录
 
+## 未发布
+
+### 新增
+- 接入 AI Workspace Hub 的模式（`avr/hub.py`）：装在 Hub 工作区的 `tools/value-reversion` 里自动认出，装在别处的在 `settings.yaml` 写 `hub_workspace`。接入后假设写在 Hub 的 `hypothesis/`，看板「跟踪」页和个股页改成指向 Hub，`check` 会提醒 `tracking/` 里没搬过去的旧跟踪。单独使用时一切照旧。
+
 ## 0.2.3 - 2026-12-06
 
 ### 新增

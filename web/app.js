@@ -610,11 +610,13 @@
   async function renderStock(sym) {
     setNav("");
     const rec = (RUN.stocks || []).find((s) => s.symbol === sym);
-    let d = null, topics = [];
-    try { topics = (await getJSON("/api/tracking")).topics; } catch (e) { /* 没有跟踪 */ }
+    let d = null, topics = [], hub = null;
+    try { const tr = await getJSON("/api/tracking"); topics = tr.topics; hub = tr.hub; } catch (e) { /* 没有跟踪 */ }
+    if (hub) topics = topics.filter((t) => !t.example);
     try { d = await getJSON("/api/stock/" + encodeURIComponent(sym)); } catch (e) { d = null; }
     const tps = topicsFor(topics, sym);
-    const trackPanel = `<div class="panel"><h2>跟踪和假设</h2>${tps.length ? tps.map(topicMini).join("") :
+    const hubNote = hub ? `<p class="muted">假设写在 Hub 工作区。<a href="${esc(hub.url)}" target="_blank" rel="noopener noreferrer">打开 Hub 看板 ↗</a>，在市场页或信号页点这只股票，能看到挂在它下面的假设和确定性。</p>` : "";
+    const trackPanel = `<div class="panel"><h2>跟踪和假设</h2>${hubNote}${tps.length ? tps.map(topicMini).join("") : hub ? "" :
       `<p class="muted">还没有跟踪这只股票。原因卡是 AI 的初步扫描；想持续研究，对你的 AI 说「帮我给 ${esc(sym)} 开一个跟踪，先提三条值得验证的假设」。</p>`}</div>`;
     if (!d) {
       if (!rec) { app.innerHTML = header(sym, "") + '<div class="panel"><p>找不到这只股票。</p></div>'; return; }
@@ -745,7 +747,9 @@
     try { data = await getJSON("/api/tracking"); } catch (e) { /* 空 */ }
     const byName = {}, bySym = {};
     (RUN.stocks || []).forEach((s) => { byName[s.symbol] = s.name; bySym[s.symbol] = s; });
-    const topics = data.topics.slice().sort((a, b) => (a.example ? 1 : 0) - (b.example ? 1 : 0));
+    // 接入 Hub 时假设写在 Hub，这里只留你以前写的跟踪，示例不再显示（规则见 avr/hub.py）
+    const hub = data.hub;
+    const topics = data.topics.filter((t) => !hub || !t.example).sort((a, b) => (a.example ? 1 : 0) - (b.example ? 1 : 0));
     const cards = topics.map((t) => {
       const sup = t.evidence.filter((e) => e.direction === "support").length, ag = t.evidence.filter((e) => e.direction === "against").length;
       const tot = Math.max(1, t.evidence.length);
@@ -772,8 +776,13 @@
         }).join("")}</ul>` : ""}
         ${t.body ? `<div class="topic__body">${esc(t.body)}</div>` : ""}</div>`;
     }).join("");
-    app.innerHTML = header("跟踪", "原因卡是 AI 的初步扫描；跟踪是你自己的持续研究：写下假设，记下证据，定期复查") +
-      `<details class="panel"><summary style="cursor:pointer;font-weight:650">怎么用：写假设 → AI 找证据 → 你来判断（点开看对 AI 怎么说）</summary>
+    const hubPanel = hub ? `<div class="panel"><h2>假设写在 Hub 里</h2>
+        <p>价值回归已接入 AI Workspace Hub（<code>${esc(hub.root)}</code>）。假设、证据和研究都写在 Hub 工作区：假设在 <code>hypothesis/</code>，确定性写在每条假设文件顶部。在 Hub 看板点开一只股票，能看到挂在它下面的假设、确定性和研究。</p>
+        <p>对 AI 说：「给上汽集团建一条假设，按 Hub 的假设模板写，linked_entities 写 600104.SH。」</p>
+        <p><a href="${esc(hub.url)}" target="_blank" rel="noopener noreferrer">打开 Hub 看板 ↗</a>（要先在 Hub 的 hub-ui 文件夹运行 <code>npm start</code>）</p>
+        ${topics.length ? `<p class="hint">下面是接入 Hub 前在 tracking/ 里写的跟踪，不会自动搬过去；要搬就让 AI 按 Hub 的假设模板重写。</p>` : ""}</div>` : "";
+    app.innerHTML = header("跟踪", hub ? "接入 Hub 后，假设和证据写在 Hub 工作区" : "原因卡是 AI 的初步扫描；跟踪是你自己的持续研究：写下假设，记下证据，定期复查") + hubPanel +
+      (hub ? "" : `<details class="panel"><summary style="cursor:pointer;font-weight:650">怎么用：写假设 → AI 找证据 → 你来判断（点开看对 AI 怎么说）</summary>
         <p>一份跟踪对应一只股票或一个主题。每条假设写清三件事：<b>假设是什么</b>、<b>怎么验证</b>、<b>什么情况说明想错了</b>。之后找到的公告、财报、新闻记成证据，标明支持还是反对。直接跟你的 AI 说：</p>
         <table><tbody>
           <tr><td>开一个跟踪</td><td>「帮我给美的开一个跟踪，先提三条值得验证的假设，每条写清怎么验证、什么情况说明想错了。」</td></tr>
@@ -781,10 +790,10 @@
           <tr><td>找证据</td><td>「按美的这份跟踪的假设，找最近三个月的证据记进去。」</td></tr>
           <tr><td>每天自动扫描</td><td>「把美的的跟踪改成每天扫描，再帮我设一个每天收盘后运行的定时任务：先跑 track，再按 tracking/_scan.md 去查。」</td></tr>
         </tbody></table>
-        <p class="hint" style="margin-top:8px">假设是否成立由你决定：AI 只记证据，碰到「想错了」的情况会单独提醒你，不会自己改结论。文件在 tracking/ 文件夹，改完刷新这一页就能看到。</p></details>
-      ${data.problems.length ? `<div class="panel"><h2>格式有问题的跟踪</h2><ul>${data.problems.map((p) => `<li>${esc(p)}</li>`).join("")}</ul></div>` : ""}
-      ${cards || '<div class="panel"><div class="empty">还没有跟踪。</div></div>'}
-      <div class="legend-items" style="font-size:12px;color:var(--text-secondary)"><span class="legend-item"><i class="dot" style="background:var(--good)"></i>支持（▲）</span><span class="legend-item"><i class="dot" style="background:var(--critical)"></i>反对（▼）</span><span class="legend-item"><i class="dot" style="background:var(--muted)"></i>中性</span></div>`;
+        <p class="hint" style="margin-top:8px">假设是否成立由你决定：AI 只记证据，碰到「想错了」的情况会单独提醒你，不会自己改结论。文件在 tracking/ 文件夹，改完刷新这一页就能看到。</p></details>`) +
+      `${data.problems.length ? `<div class="panel"><h2>格式有问题的跟踪</h2><ul>${data.problems.map((p) => `<li>${esc(p)}</li>`).join("")}</ul></div>` : ""}
+      ${cards || (hub ? "" : '<div class="panel"><div class="empty">还没有跟踪。</div></div>')}
+      ${cards ? `<div class="legend-items" style="font-size:12px;color:var(--text-secondary)"><span class="legend-item"><i class="dot" style="background:var(--good)"></i>支持（▲）</span><span class="legend-item"><i class="dot" style="background:var(--critical)"></i>反对（▼）</span><span class="legend-item"><i class="dot" style="background:var(--muted)"></i>中性</span></div>` : ""}`;
   }
 
   // ---------- 原因卡 ----------

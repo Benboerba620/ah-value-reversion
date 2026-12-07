@@ -134,6 +134,17 @@ def cmd_check(args) -> int:
     print(f"跟踪：{len(topics)} 份格式正确" + (f"，{len(tproblems)} 处问题：" if tproblems else ""))
     for p in tproblems:
         print(f"  - {p}")
+    from .hub import locate, own_topics
+
+    hub, hub_problem = locate(cfg)
+    if hub_problem:
+        tproblems = tproblems + [hub_problem]
+        print(f"接入 Hub：{hub_problem}")
+    elif hub:
+        print(f"接入 Hub：{hub}。假设写在 Hub 的 hypothesis/，这里的 tracking/ 不再新开跟踪。")
+        own = own_topics(topics)
+        if own:
+            print(f"  提醒：tracking/ 里有 {len(own)} 份你自己写的跟踪（{', '.join(t['id'] for t in own)}），不会自动搬到 Hub。要搬就让 AI 按 Hub 的假设模板重写。")
     problems = problems + tproblems
     try:
         import akshare  # noqa: F401
