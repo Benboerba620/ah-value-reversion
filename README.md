@@ -176,6 +176,21 @@ Tushare 数据源已经写好（`avr/sources/tushare_source.py`）：提供 A �
 
 ---
 
+## 接进别的系统
+
+**还没有自己的投研系统**：可以装 [AI Workspace Hub](https://github.com/Benboerba620/ai-workspace-hub)。它的安装步骤会把本项目装进工作区的 `tools/value-reversion/`，网页看板的「信号」页直接显示这里的筛选结果，点一只股票看它的持仓、假设和研究，也能跳回本看板看详情。装在 Hub 里时，假设写在 Hub 的 `hypothesis/`，本看板的「跟踪」页改成指向 Hub。
+
+**已经有自己的投研系统**：本项目单独装好就行，你的系统按下面任一种方式读结果。对你的 AI 说「把 ah-value-reversion 的筛选结果接进我的系统」，它会照这里做。
+
+| 方式 | 读什么 | 适合 |
+|---|---|---|
+| 读文件 | `data/out/run.json`：漏斗、通过的股票（`finalists`）、每只股票的估值分位、PE、PB、ROIC、综合分和排名；单只股票的完整结果在 `data/out/stocks/<代码>.json` | 不想多开一个服务 |
+| 读接口 | 先运行 `./avr.sh serve`，再读 `http://127.0.0.1:8765/api/run` 和 `/api/stock/<代码>` | 系统本身是网页或跑在别的程序里 |
+
+两种方式拿到的内容一样，都是只读的。股票代码写法是 `600036.SH`、`00700.HK`（港股 5 位）。想每天拿到新结果，用 `./avr.sh daily --schedule` 设成每个工作日自动更新。
+
+---
+
 ## 常见问题
 
 **装不上怎么办？**
