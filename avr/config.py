@@ -112,6 +112,28 @@ OLD_GRID_SCHEMA: Dict[str, Any] = {
 # 这几段在 0.2 版的规则文件里没有，不写也行：仓位、风控、策略名；quality 只在 pipeline 用到时才要
 OPTIONAL_SECTIONS = {"strategy", "position", "risk", "quality"}
 
+def _check_watch(w: Any, errors: List[str]) -> None:
+    """settings.ai_watch（每天检查，可选）：enabled 开关、states 查哪些状态、sources 找资料的顺序，search 放最后。"""
+    if w is None:
+        return
+    if not isinstance(w, dict):
+        errors.append("settings.ai_watch 应该是一段设置（enabled / states / sources），或者不写")
+        return
+    for k in w:
+        if k not in ("enabled", "states", "sources"):
+            errors.append(f"settings.ai_watch.{k} 不认识，只能写 enabled、states、sources")
+    if "enabled" in w and not isinstance(w["enabled"], bool):
+        errors.append("settings.ai_watch.enabled 只能是 true 或 false")
+    states = w.get("states", ["确认可买"])
+    if not isinstance(states, list) or not states or any(s not in ("研究中", "确认可买") for s in states):
+        errors.append("settings.ai_watch.states 是一个列表，只能写 研究中、确认可买")
+    src = w.get("sources", ["search"])
+    if not isinstance(src, list) or not src or not all(isinstance(x, str) and x.strip() for x in src):
+        errors.append("settings.ai_watch.sources 是一个列表，比如 [search]")
+    elif src[-1] != "search":
+        errors.append("settings.ai_watch.sources 最后一项要是 search（上网搜，用来兜底）")
+
+
 SETTINGS_SCHEMA: Dict[str, Any] = {
     "universe": ("list",),
     "sources": ("str_list",),
@@ -346,7 +368,8 @@ def load(config_dir: Optional[Path] = None, root: Optional[Path] = None) -> Conf
     # 自己加的规则可以在 rules.yaml 顶层放一段同名参数
     _check_rules(rules, errors, set(available_rules()))
     # hub_workspace 可选：本项目装在 Hub 工作区外时，写 Hub 工作区路径（见 avr/hub.py）
-    _check(settings, SETTINGS_SCHEMA, "settings", errors, extra_ok={"hub_workspace"})
+    _check(settings, SETTINGS_SCHEMA, "settings", errors, extra_ok={"hub_workspace", "ai_watch"})
+    _check_watch(settings.get("ai_watch"), errors)
     if settings.get("hub_workspace") is not None and not isinstance(settings.get("hub_workspace"), str):
         errors.append("settings.hub_workspace 应该是一个文件夹路径（文字），或者不写")
     _check_universe(settings.get("universe"), errors)

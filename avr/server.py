@@ -122,14 +122,20 @@ def make_handler(cfg: Config, demo: bool):
                 return
             if path == "/api/tracking":
                 # 每次请求现读文件：改完跟踪刷新看板就能看到，不用重跑
-                from .tracking import load_topics
+                from .tracking import load_topics, watch_settings
 
                 from .hub import HUB_URL, locate
 
+                from .decisions import load as load_decisions
+
                 topics, problems = load_topics(cfg.root / "tracking")
                 hub, hub_problem = locate(cfg)
+                # 细筛状态也现读：改了 decisions.yaml 不用重跑就能在研究页和提醒栏看到（仓位建议要等下次 run）
+                decisions, dproblems = load_decisions(cfg.config_dir / "decisions.yaml")
+                problems = problems + dproblems
                 self._json(200, {"topics": topics, "problems": problems + ([hub_problem] if hub_problem else []),
-                                 "hub": {"root": str(hub), "url": HUB_URL} if hub else None})
+                                 "hub": {"root": str(hub), "url": HUB_URL} if hub else None,
+                                 "watch": watch_settings(cfg.settings), "decisions": decisions})
                 return
             if path == "/api/rules":
                 # parsed：文件现状解析后的结果，看板拿它和这次结果用的规则比，提示「改了还没重跑」

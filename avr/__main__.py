@@ -192,10 +192,12 @@ def cmd_backtest(args) -> int:
 
 
 def cmd_track(args) -> int:
-    from .tracking import write_scan_queue
+    from .tracking import scan_for, watch_settings
 
     cfg = _load_cfg()
-    path, todo, problems = write_scan_queue(cfg.root / "tracking")
+    path, todo, problems = scan_for(cfg)
+    w = watch_settings(cfg.settings)
+    print(f"每天检查（ai_watch）：{'开着，查' + '、'.join(w['states']) + '，找资料顺序 ' + ' → '.join(w['sources']) if w['enabled'] else '关着'}。")
     for p in problems:
         print(f"格式问题：{p}", file=sys.stderr)
     print(f"今天要扫描 {len(todo)} 份跟踪，清单写在 {path.relative_to(cfg.root)}。")

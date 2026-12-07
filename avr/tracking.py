@@ -26,6 +26,7 @@ evidence:
     url: https://example.com/report
     note: 一句话写这条证据说明了什么
     by: ai                  # ai 或 me
+    source: search          # 可选：从哪个来源找到的（每天检查时写，比如 search 上网搜、wind、自己的研报库）
 ---
 正文
 """
@@ -118,7 +119,8 @@ def parse_topic(text: str, filename: str = "") -> Tuple[Optional[Dict[str, Any]]
             errors.append(f"{filename}: 第 {i} 条证据缺 title（出处标题）")
         evidence.append({"date": d.isoformat() if d else None, "hypothesis": hid, "direction": direction,
                          "title": str(e.get("title") or ""), "url": str(e.get("url") or ""),
-                         "note": str(e.get("note") or ""), "by": str(e.get("by") or "")})
+                         "note": str(e.get("note") or ""), "by": str(e.get("by") or ""),
+                         "source": str(e.get("source") or "")})
     if errors:
         return None, errors
     evidence.sort(key=lambda e: e["date"] or "")
@@ -144,6 +146,27 @@ def load_topics(folder: Path) -> Tuple[List[Dict[str, Any]], List[str]]:
     return topics, problems
 
 
+def scan_for(cfg, today: Optional[dt.date] = None) -> Tuple[Path, List[Dict[str, Any]], List[str]]:
+    """track 命令和 daily 用的入口：读设置、细筛状态、股票名，写 tracking/_scan.md。"""
+    import json
+
+    from .decisions import load as load_decisions
+    from .hub import locate
+
+    decisions, dproblems = load_decisions(cfg.config_dir / "decisions.yaml")
+    names: Dict[str, str] = {}
+    run_json = cfg.data_dir / "out" / "run.json"
+    if run_json.exists():
+        try:
+            names = {s["symbol"]: s.get("name") or s["symbol"] for s in json.loads(run_json.read_text(encoding="utf-8")).get("stocks", [])}
+        except (ValueError, KeyError):
+            names = {}
+    hub, _ = locate(cfg)
+    path, todo, problems = write_scan_queue(cfg.root / "tracking", today, watch_settings(cfg.settings),
+                                            decisions, names, hub=bool(hub))
+    return path, todo, problems + dproblems
+
+
 def due(topic: Dict[str, Any], today: dt.date) -> bool:
     """这份跟踪今天该不该扫描。"""
     days = SCANS.get(topic["scan"])
@@ -154,18 +177,63 @@ def due(topic: Dict[str, Any], today: dt.date) -> bool:
     return (today - dt.date.fromisoformat(topic["last_scanned"])).days >= days
 
 
-def write_scan_queue(folder: Path, today: Optional[dt.date] = None) -> Tuple[Path, List[Dict[str, Any]], List[str]]:
-    """把今天该扫描的跟踪写进 tracking/_scan.md，给 AI 照着做。"""
+# 每天检查（settings.yaml 的 ai_watch 段，默认关）：AI 每天按「确认可买」股票的跟踪假设找新资料，
+# 资料按 sources 的顺序找，search（上网搜）放最后兜底。开之前要用户确认，因为每天都耗 AI 用量。
+WATCH_DEFAULT = {"enabled": False, "states": ["确认可买"], "sources": ["search"]}
+
+
+def watch_settings(settings: Dict[str, Any]) -> Dict[str, Any]:
+    """settings.yaml 的 ai_watch 段，没写的项用默认值。"""
+    w = dict(WATCH_DEFAULT)
+    w.update((settings or {}).get("ai_watch") or {})
+    return w
+
+
+def write_scan_queue(folder: Path, today: Optional[dt.date] = None, watch: Optional[Dict[str, Any]] = None,
+                     decisions: Optional[Dict[str, str]] = None, names: Optional[Dict[str, str]] = None,
+                     hub: bool = False) -> Tuple[Path, List[Dict[str, Any]], List[str]]:
+    """把今天该扫描的跟踪写进 tracking/_scan.md，给 AI 照着做。
+
+    watch 开着时，状态在 watch["states"] 里的股票，它的个股跟踪每天都扫（不管文件里的 scan 写什么）；
+    这些股票还没有跟踪的，列在「还没写要点」。接入 Hub 时不扫这里的跟踪，改成提醒把这些股票交给 Hub 的 daily-watch。
+    """
     today = today or dt.date.today()
     topics, problems = load_topics(folder)
-    todo = [t for t in topics if due(t, today)]
-    lines = [f"# 今天要扫描的跟踪（{today.isoformat()} 生成，{len(todo)} 份）", "",
+    watch = watch or dict(WATCH_DEFAULT)
+    names = names or {}
+    watched = sorted(s for s, st in (decisions or {}).items() if st in watch["states"]) if watch["enabled"] else []
+
+    def watched_topic(t: Dict[str, Any]) -> bool:
+        return (t["kind"] == "stock" and t["status"] == "active" and any(s in watched for s in t["symbols"])
+                and t["last_scanned"] != today.isoformat())
+
+    todo = [] if hub else [t for t in topics if due(t, today) or watched_topic(t)]
+    covered = {s for t in topics if t["kind"] == "stock" and t["status"] == "active" for s in t["symbols"]}
+    no_points = [s for s in watched if s not in covered]
+    label = lambda s: f"{names.get(s, s)}（{s}）"
+    lines = [f"# 今天要扫描的跟踪（{today.isoformat()} 生成，{len(todo)} 份）", ""]
+    if watch["enabled"]:
+        lines += [f"每天检查已开：状态是 {'、'.join(watch['states'])} 的股票每天查一次，现在 {len(watched)} 只。",
+                  f"找资料的顺序：{' → '.join(watch['sources'])}。前面的来源找到了就不用往后找；search 是上网搜，放最后兜底。", ""]
+        if hub:
+            lines += ["接入了 Hub：这些股票的每天检查交给 Hub 的 daily-watch，本项目不再自己查。",
+                      "确认下面每只都在 Hub 的 config/daily-watchlist-watchlist.md 里，不在的按那个文件的格式加进去（加之前告诉用户）：", ""]
+            lines += [f"- {label(s)}" for s in watched] + [""]
+    lines += [
              "给 AI 的做法（详见 AGENTS.md「跟踪」）：", "",
-             "1. 逐份打开下面的文件，按每条假设的「怎么验证」上网查上次扫描之后的新公告、财报、新闻、行业数据。",
+             "1. 逐份打开下面的文件，按每条假设的「怎么验证」找上次扫描之后的新公告、财报、新闻、行业数据"
+             + ("（按上面「找资料的顺序」）。" if watch["enabled"] else "（上网查）。"),
              "2. 找到相关的，就在该文件的 evidence 里加一条：日期、对应假设、支持/反对/中性、标题、链接、一句话说明，by 写 ai。",
              "   没有出处的不写；没找到新东西就不加。",
              "3. 某条证据碰到了「什么情况说明想错了」，在给用户的汇报里单独指出，不要自己改假设的 status，由用户决定。",
              "4. 每份扫完把 last_scanned 改成今天。全部做完跑 python -m avr check。", ""]
+    if watch["enabled"]:
+        lines.insert(len(lines) - 1, "5. 每天检查的证据多写一项 source：这条是从哪个来源找到的（按上面的顺序）。")
+    if no_points and not hub:
+        lines += ["## 还没写要点", "",
+                  "下面这些股票要每天检查，但还没有跟踪，不知道要盯哪几条。下次和用户对话时先和他定下 2~4 条要点，"
+                  "按 AGENTS.md「跟踪」写成假设。定之前，只查原因卡（reasons/<代码>.md）里写的原因有没有新消息，有就在回复里告诉用户。", ""]
+        lines += [f"- {label(s)}" for s in no_points] + [""]
     for t in todo:
         lines.append(f"## {t['title']}（tracking/{t['id']}.md）")
         lines.append(f"- 关联股票：{'、'.join(t['symbols']) or '无'}；上次扫描：{t['last_scanned'] or '从没扫过'}")

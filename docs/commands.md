@@ -35,7 +35,7 @@ curl -fsSL https://raw.githubusercontent.com/Benboerba620/visual-stock/main/inst
 | 换回项目自带的数据快照 | `./avr.sh snapshot --force` |
 | 先试股票池前 20 只 | `./avr.sh run --limit 20` |
 | 没网时看虚构公司演示 | `./avr.sh demo`，再 `./avr.sh serve --demo --open` |
-| 列出今天该扫描的跟踪（写进 `tracking/_scan.md`） | `./avr.sh track` |
+| 列出今天该扫描的跟踪（写进 `tracking/_scan.md`；开了每天检查时，确认可买的股票每天都列） | `./avr.sh track` |
 | 只跑指定股票 | `./avr.sh run --symbols 600519 00700` |
 | 改完规则后检查 | `./avr.sh check` |
 | 全股票池回测：每一只都按规则回放，结果写进 `data/out/backtest.csv`（第一次要下载每只的行情，比较慢） | `./avr.sh backtest`（试跑加 `--limit 20`） |

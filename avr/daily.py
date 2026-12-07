@@ -32,7 +32,7 @@ def log_path(cfg: Config) -> Path:
 def run_daily(cfg: Config) -> int:
     """跑完整股票池 + 列跟踪，把一行结果追加进 data/daily.log。返回退出码。"""
     from .pipeline import run
-    from .tracking import write_scan_queue
+    from .tracking import scan_for
 
     start = time.time()
     status, code = "", 0
@@ -45,7 +45,7 @@ def run_daily(cfg: Config) -> int:
     except Exception as exc:  # 网络断了、接口变了：记下来，等明天再跑
         status, code = f"没跑成：{type(exc).__name__}: {str(exc)[:200]}", 1
     try:
-        _, todo, _ = write_scan_queue(cfg.root / "tracking")
+        _, todo, _ = scan_for(cfg)
         status += f"；今天要扫描 {len(todo)} 份跟踪"
     except Exception as exc:
         status += f"；跟踪清单没写成：{exc}"

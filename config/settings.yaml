@@ -63,6 +63,14 @@ workers: 3
 # 装在别处、启动 Hub 时用 HUB_AVR_DIR 指过来的，在这里写 Hub 工作区路径；写了以后假设写到 Hub 的 hypothesis/。
 # hub_workspace: ~/my-ai-workspace
 
+# 每天检查（可选，默认关）：AI 每天按「确认可买」股票的跟踪假设（细筛定下的要点）找新资料，
+# 有变化记进跟踪、显示在看板总览的提醒栏。开之前要你和你的 AI 确认，因为它每天都会消耗 AI 用量。
+# 怎么开、怎么设 AI 的定时任务，见 AGENTS.md「每天检查确认可买的要点」。
+ai_watch:
+  enabled: false
+  states: [确认可买]        # 查哪些状态的股票：确认可买，或者 [研究中, 确认可买]
+  sources: [search]         # 找资料的顺序，前面找到了就不往后找。search 是上网搜，固定放最后；接了别的资料来源（研报库、付费数据、AI 工具里的连接器）排到前面
+
 # 网页服务
 server:
   host: 127.0.0.1

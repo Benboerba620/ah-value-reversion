@@ -331,8 +331,53 @@
     const ch = RUN.rules.charts || {};
     return { metric, peLine: metric === "pb" ? ch.quadrant_pb : ch.quadrant_pe, roicLine: isNum(ch.quadrant_roic) ? ch.quadrant_roic : 10 };
   }
-  function renderHome() {
+  // 细筛状态：/api/tracking 每次现读 decisions.yaml；读不到时用这次 run 记下的
+  function liveStatus(s, tr) {
+    if (tr && tr.decisions) return tr.decisions[s.symbol] || "观察池";
+    return s.decision || "观察池";
+  }
+  // 最近 N 天跟踪里新记的证据，反对的排前面；总览提醒栏和研究页的卡片都用
+  const RECENT_DAYS = 14;
+  function recentEvidence(topics) {
+    const cut = new Date(Date.now() - RECENT_DAYS * 864e5).toISOString().slice(0, 10), out = [];
+    topics.forEach((t) => t.evidence.forEach((e) => {
+      if (e.date && e.date >= cut) out.push({ t, e, h: t.hypotheses.find((h) => h.id === e.hypothesis) });
+    }));
+    const rank = { against: 0, neutral: 1, support: 2 };
+    return out.sort((a, b) => rank[a.e.direction] - rank[b.e.direction] || (a.e.date < b.e.date ? 1 : -1));
+  }
+  // 每天检查要查、但还没有个股跟踪（没写要点）的股票
+  function watchNoPoints(watch, topics, tr) {
+    if (!watch || !watch.enabled) return [];
+    const covered = new Set();
+    topics.forEach((t) => { if (t.kind === "stock" && t.status === "active") t.symbols.forEach((x) => covered.add(x)); });
+    return (RUN.stocks || []).filter((s) => watch.states.indexOf(liveStatus(s, tr)) >= 0 && !covered.has(s.symbol));
+  }
+  function alertPanel(tr) {
+    if (!tr || tr.hub) return "";
+    const topics = tr.topics.filter((t) => !t.example), watch = tr.watch || {};
+    const recent = recentEvidence(topics), noPts = watchNoPoints(watch, topics, tr);
+    if (!recent.length && !noPts.length && !watch.enabled) return "";
+    const DIR = { against: ["tag--bad", "反对"], support: ["tag--good", "支持"], neutral: ["tag--muted", "中性"] };
+    const ag = recent.filter((r) => r.e.direction === "against").length;
+    const rows = recent.slice(0, 8).map(({ t, e, h }) => {
+      const u = safeUrl(e.url), sym = t.kind === "stock" && t.symbols[0];
+      const who = sym ? `<a href="#/stock/${esc(encodeURIComponent(sym))}/research">${esc(((RUN.stocks || []).find((s) => s.symbol === sym) || {}).name || sym)}</a>` : `<a href="#/research">${esc(t.title)}</a>`;
+      return `<li><span class="tag ${DIR[e.direction][0]}">${DIR[e.direction][1]}</span> <span class="muted">${esc(e.date)}</span> ${who}${h ? ` · ${esc(h.id)} ${esc(h.text)}` : ""}<br>
+        <span class="alert__ev">${u ? `<a href="${esc(u)}" target="_blank" rel="noopener noreferrer">${esc(e.title)}</a>` : esc(e.title)}${e.note ? " — " + esc(e.note) : ""}${e.source ? `（来源：${esc(e.source)}）` : ""}</span></li>`;
+    }).join("");
+    const head = recent.length ? `最近 ${RECENT_DAYS} 天跟踪里新记了 ${recent.length} 条证据${ag ? `，其中 <b class="neg">${ag} 条反对</b>，先看这几条有没有碰到「什么情况说明想错了」` : ""}。` :
+      `最近 ${RECENT_DAYS} 天没有新证据。`;
+    const scan = watch.enabled ? `每天检查开着：查 ${esc(watch.states.join("、"))}，找资料顺序 ${esc(watch.sources.join(" → "))}。` : "";
+    return `<div class="panel alert${ag ? " alert--bad" : ""}"><h2>要点有没有变化</h2><p>${head} ${scan}</p>
+      ${rows ? `<ul class="alert__list">${rows}</ul>` : ""}
+      ${noPts.length ? `<p class="hint">要每天检查、但还没写要点的：${noPts.map((s) => `<a href="#/stock/${esc(encodeURIComponent(s.symbol))}/research">${esc(s.name)}</a>`).join("、")}。对你的 AI 说「帮我给${esc(noPts[0].name)}开一个跟踪，把细筛想好的要点写成假设」。</p>` : ""}
+      <p class="hint">假设成不成立由你定，AI 只记证据。</p></div>`;
+  }
+  async function renderHome() {
     setNav("home");
+    let tr = null;
+    try { tr = await getJSON("/api/tracking"); } catch (e) { /* 没有跟踪 */ }
     const stocks = RUN.stocks || [], fin = finalistRows();
     const q = quadrantSVG(stocks, quadOpts("pe_ttm"));
     const holding = fin.filter((s) => s.holding).length;
@@ -346,14 +391,14 @@
       const rp = s.replay, pe = view(s, "pe_ttm"), ro = roicOf(s);
       return `<div class="stock-card${i >= SHOW ? " is-more" : ""}" data-href="#/stock/${esc(encodeURIComponent(s.symbol))}">
         <div class="stock-card__top"><div><div class="stock-card__title"><span class="rank-pill">#${s.rank}</span>${esc(s.name)}</div>
-          <div class="stock-card__meta">${esc(s.symbol)} · ${esc(s.industry || "—")} ${decisionTag(s.decision)}</div></div>
+          <div class="stock-card__meta">${esc(s.symbol)} · ${esc(s.industry || "—")} ${decisionTag(liveStatus(s, tr))}</div></div>
           ${scoreRing(s.score)}</div>
         <div class="stock-card__block"><div class="stock-card__block-k"><span>估值在自身历史里的分位</span><b>${num(s.percentile, 1)}%</b></div>${pctBarSVG(s.percentile, RUN.rules.valuation.max_percentile)}</div>
         <div class="stock-card__block"><div class="stock-card__block-k"><span>按规则回放 ${rp ? signed(rp.total_return_on_budget) : "—"}</span><span>一直持有 ${rp ? signed(rp.buy_and_hold) : "—"}</span></div>${rp ? vsBarsSVG(rp.total_return_on_budget, rp.buy_and_hold, vsScale) : ""}</div>
         <div class="stock-card__foot"><span>PE ${isNum(pe.value) && pe.value > 0 ? num(pe.value, 1) : "—"} · ROIC ${ro != null ? num(ro, 1) + "%" : "—"}</span>
           <span>${verdictTag(s.reason)} ${s.holding ? '<span class="tag tag--warn">回放持仓中</span>' : ""}</span></div></div>`;
     }).join("");
-    app.innerHTML = header("总览", "估值够低 → 行业适用 → 现金流过关 → AI 查原因 → 网格回放和监控") + homeTabs("result") +
+    app.innerHTML = header("总览", "估值够低 → 行业适用 → 现金流过关 → AI 查原因 → 网格回放和监控") + homeTabs("result") + alertPanel(tr) +
       `<div class="kpi-grid">
         ${kpi("股票池", RUN.universe_size, "只", `估值够低的 ${cheap} 只`, cheap / total, "--muted")}
         ${kpi("通过全部筛选", fin.length, "只", `占股票池 ${num(fin.length / total * 100, 0)}%`, fin.length / total, "--cat-1")}
@@ -418,7 +463,9 @@
   }
 
   // ---------- 全部股票 ----------
-  function renderAll() {
+  async function renderAll() {
+    let tr = null;
+    try { tr = await getJSON("/api/tracking"); } catch (e) { /* 读不到就用 run 记下的状态 */ }
     setNav("all");
     const stocks = RUN.stocks || [];
     const counts = { pass: 0, later: 0, dear: 0, na: 0 };
@@ -441,7 +488,7 @@
         const step = s.stopped_at ? s.steps[s.stopped_at] : null;
         const ro = roicOf(s);
         return `<div class="all-row click" data-href="#/stock/${esc(encodeURIComponent(s.symbol))}">
-          <div><div class="all-row__name">${esc(s.name)}</div><div class="all-row__sub">${esc(s.symbol)} · ${s.market === "HK" ? "港股" : "A 股"}${s.status === "passed" ? " " + decisionTag(s.decision) : ""}</div></div>
+          <div><div class="all-row__name">${esc(s.name)}</div><div class="all-row__sub">${esc(s.symbol)} · ${s.market === "HK" ? "港股" : "A 股"}${s.status === "passed" ? " " + decisionTag(liveStatus(s, tr)) : ""}</div></div>
           ${stepsHtml(s)}
           <div class="svg-wrap" style="max-width:220px">${pctBarSVG(s.percentile, thr)}</div>
           <div>${roicMini(ro)}</div>
@@ -606,8 +653,8 @@
     if (!items || !items.length) return '<div class="empty">—</div>';
     const bad = items.filter((m) => !m.ok).length;
     return `<div class="monitor-summary monitor-summary--${bad ? "bad" : "ok"}"><i class="lamp${bad ? " lamp--bad" : ""}" style="margin-top:0"></i>${bad ? `${bad} 项需要注意，按规则停止加格` : `${items.length} 项全部正常`}</div>
-      <div class="monitor-grid">${items.map((m) => `<div class="monitor-tile${m.ok ? "" : " monitor-tile--bad"}"><i class="lamp${m.ok ? "" : " lamp--bad"}"></i>
-        <div><div class="monitor-tile__k">${esc(m.item)}</div><div class="monitor-tile__v">${esc(m.value)}</div><div class="monitor-tile__rule">${esc(m.threshold)}</div></div></div>`).join("")}</div>`;
+      <div class="monitor-list">${items.map((m) => `<div class="monitor-row${m.ok ? "" : " monitor-row--bad"}"><i class="lamp${m.ok ? "" : " lamp--bad"}"></i>
+        <div class="monitor-row__k">${esc(m.item.replace(/^基本面：/, ""))}<div class="monitor-row__rule">${esc(m.threshold)}</div></div><div class="monitor-row__v">${esc(m.value)}</div></div>`).join("")}</div>`;
   }
   function topicsFor(topics, sym) { return (topics || []).filter((t) => t.symbols.indexOf(sym) >= 0); }
   function topicMini(t) {
@@ -620,8 +667,8 @@
   async function renderStock(sym, focus) {
     setNav("");
     const rec = (RUN.stocks || []).find((s) => s.symbol === sym);
-    let d = null, topics = [], hub = null;
-    try { const tr = await getJSON("/api/tracking"); topics = tr.topics; hub = tr.hub; } catch (e) { /* 没有跟踪 */ }
+    let d = null, topics = [], hub = null, trData = null;
+    try { trData = await getJSON("/api/tracking"); topics = trData.topics; hub = trData.hub; } catch (e) { /* 没有跟踪 */ }
     if (hub) topics = topics.filter((t) => !t.example);
     try { d = await getJSON("/api/stock/" + encodeURIComponent(sym)); } catch (e) { d = null; }
     const tps = topicsFor(topics, sym);
@@ -637,13 +684,13 @@
         (themes.length ? `<p class="hint" style="margin-top:8px">这只也在主题跟踪里（在「研究」页看）：</p>${themes.map(topicMini).join("")}` : "");
     };
     const conclusionHtml = (sz) => {
-      const passed = (RUN.finalists || []).indexOf(sym) >= 0, raw = (rec && rec.decision) || "观察池", st = raw === "观察池" && !passed ? "" : raw;
+      const passed = (RUN.finalists || []).indexOf(sym) >= 0, raw = rec ? liveStatus(rec, trData) : "观察池", st = raw === "观察池" && !passed ? "" : raw;
       if (!st) return `<p class="muted">没通过粗筛，不在观察池。你研究后仍想买，可以对 AI 说「把${esc(nm)}改成研究中」。</p>`;
       return `<p>现在是 ${decisionTag(st)}。${st === "观察池" ? "通过粗筛的股票默认在观察池。" : ""}</p>` +
         (sz ? `<p>按「仓位」规则，这一档最多占总资金 <b>${num(sz.total_pct, 1)}%</b>，每格约 <b>${num(sz.per_lot_pct, 2)}%</b>。最多同时拿 ${esc(sz.max_positions)} 只。</p>` : "") +
         `<p class="hint">研究完由你定状态。对 AI 说「把${esc(nm)}改成研究中」或「改成确认可买」，它写进 <code>config/decisions.yaml</code>，仓位跟着变。</p>`;
     };
-    const researchPanel = (card, cardBody, sz) => `<div class="panel research" id="research" style="margin-top:var(--panel-gap)"><h2>细筛：研究这只股票</h2>
+    const researchPanel = (card, cardBody, sz) => `<div class="panel research" id="research"><h2>细筛：研究这只股票</h2>
       <p class="hint">三步：AI 先查为什么便宜 → 值得继续就开跟踪，写假设、记证据 → 你定状态。所有股票的进度在「研究」页。</p>
       <div class="rs-step"><div class="rs-no">1</div><div class="rs-body"><h3>AI 查的原因</h3>${cardBody}</div></div>
       <div class="rs-step"><div class="rs-no">2</div><div class="rs-body"><h3>假设和证据</h3>${trackHtml(card)}</div></div>
@@ -658,7 +705,7 @@
           <div class="mini-stat"><div class="mini-stat__k">ROIC</div><div class="mini-stat__v">${ro != null ? num(ro, 1) + "%" : "—"}</div></div></div>
         <div class="grid"><div class="panel"><h2>每一步的判断</h2><p class="hint">这只股票没有通过全部筛选，所以没有做回放。</p>${stepFlowHtml(rec.steps)}</div>
           <div class="panel"><h2>PB 区间</h2><div class="svg-wrap" style="max-width:240px;margin:auto">${gaugeSVG(pb, "PB")}</div></div></div>
-        ${tps.length || hub ? researchPanel(null, `<p class="muted">这只没有通过粗筛，AI 不查原因。</p>`, null) : ""}`;
+        ${tps.length || hub ? `<div style="margin-top:var(--panel-gap)">` + researchPanel(null, `<p class="muted">这只没有通过粗筛，AI 不查原因。</p>`, null) + "</div>" : ""}`;
       return;
     }
     const rp = d.replay || {}, sm = rp.summary || {};
@@ -678,7 +725,7 @@
     const first = used[0] && d.valuation_paths[used[0]] ? used[0] : metrics[0];
     const stat = (k, v) => `<div class="mini-stat"><div class="mini-stat__k">${esc(k)}</div><div class="mini-stat__v">${v}</div></div>`;
     const gr = RUN.rules.grid, rightPlan = plan && plan.entry === "right", sz = plan && plan.sizing;
-    app.innerHTML = header(d.name, `${esc(d.symbol)} · ${esc(d.industry || "")} ${decisionTag((rec || {}).decision)}`) +
+    app.innerHTML = header(d.name, `${esc(d.symbol)} · ${esc(d.industry || "")} ${rec ? decisionTag(liveStatus(rec, trData)) : ""}`) +
       `<a class="back" href="#/">← 总览</a>
       <div class="mini-stats">
         ${stat("打分", num(d.score, 0))}
@@ -695,17 +742,17 @@
         <div class="panel"><h2>ROIC 逐年</h2><p class="hint">ROIC = 税后经营利润 ÷（股东权益 + 有息负债）。只用已经公布的年报。悬停看分子分母。</p><div class="svg-wrap">${roicBarsSVG(d.roic_years, roLine)}</div></div>
         <div class="panel"><h2>现金流（最近 ${esc(RUN.rules.cashflow.years)} 个财年）</h2><p class="hint">自由现金流 = 经营现金流 − 资本开支。绿色柱子长期比紫色（利润）矮，说明利润没有变成现金。</p><div class="svg-wrap">${cashBarsSVG(cf.years)}</div></div>
       </div>
-      <div class="panel" style="margin-top:var(--panel-gap)"><h2>粗筛每一步的判断</h2>${stepFlowHtml(d.steps)}</div>
-      ${researchPanel(card, cardHtml, sz)}
+      <div class="grid stock-checks">
+        <div class="panel"><h2>粗筛每一步的判断</h2>${stepFlowHtml(d.steps)}</div>
+        ${researchPanel(card, cardHtml, sz)}
+        <div class="panel"><h2>监控清单</h2><p class="hint">基本面按最新年报计算；任何一盏灯变红，按规则停止加格。</p>${monitorHtml(d.monitor)}</div>
+      </div>
       <div class="panel" style="margin-top:var(--panel-gap)"><h2>网格回放（近 ${esc(RUN.rules.grid.replay_years)} 年）</h2><p class="hint">箭头是回放里的买卖点。${op ? "目前回放中持有，虚线是持仓均价和下一格。" : "虚线是「如果今天开始」的计划格子和止损线。"}青色虚线：估值回到中位数时的大致价格（假设账面或盈利不变）。</p>
         ${rp.ok ? '<div class="chart" id="c2"></div>' : `<div class="empty">${esc(rp.note || "没有回放")}</div>`}
         <h2 style="margin-top:14px">每一轮赚了多少</h2><p class="hint">按实际投入算。红色赚钱、绿色亏钱（A 股习惯）；虚线框是还没卖的这一轮。最大回撤 ${signed(sm.max_drawdown)}，完成 ${sm.campaigns == null ? "—" : sm.campaigns} 轮，赚钱 ${sm.wins == null ? "—" : sm.wins} 轮。</p>
         <div class="svg-wrap">${campaignBarsSVG(rp.campaigns, op)}</div></div>
-      <div class="grid grid--one">
-        <div class="panel"><h2>监控清单</h2><p class="hint">基本面按最新年报计算；任何一盏灯变红，按规则停止加格。</p>${monitorHtml(d.monitor)}
-          ${plan ? `<h2 style="margin-top:16px">如果今天开始</h2><p class="hint">现价 ${num(plan.price_now)}（${esc(plan.price_date)}），${rightPlan ? `右侧买入：等收盘站上 ${esc(gr.right_ma_days)} 日均线再买第 1 格，之后每涨` : "每跌"} ${esc(gr.step_pct)}% 加一格，最多 ${esc(gr.max_lots)} 格。左边红色是止损以下，右边绿色是估值回到中位数的空间。</p><div class="svg-wrap">${planRulerSVG(plan)}</div>
-          ${sz ? `<p>建议仓位：这只现在是「${esc(sz.status)}」，最多占总资金 <b>${num(sz.total_pct, 1)}%</b>，每格约 <b>${num(sz.per_lot_pct, 2)}%</b>（怎么来的见上面「你的结论」）。</p>` : ""}` : ""}</div>
-      </div>`;
+      ${plan ? `<div class="panel" style="margin-top:var(--panel-gap)"><h2>如果今天开始</h2><p class="hint">现价 ${num(plan.price_now)}（${esc(plan.price_date)}），${rightPlan ? `右侧买入：等收盘站上 ${esc(gr.right_ma_days)} 日均线再买第 1 格，之后每涨` : "每跌"} ${esc(gr.step_pct)}% 加一格，最多 ${esc(gr.max_lots)} 格。左边红色是止损以下，右边绿色是估值回到中位数的空间。</p><div class="svg-wrap" style="max-width:860px">${planRulerSVG(plan)}</div>
+          ${sz ? `<p>建议仓位：这只现在是「${esc(sz.status)}」，最多占总资金 <b>${num(sz.total_pct, 1)}%</b>，每格约 <b>${num(sz.per_lot_pct, 2)}%</b>（怎么来的见上面「你的结论」）。</p>` : ""}</div>` : ""}`;
     const draw = (m) => {
       clearCharts();
       corridorChart(document.getElementById("c1"), d.valuation_paths[m] || []);
@@ -744,7 +791,7 @@
       o += `<text x="${L - 10}" y="${y + 4}" text-anchor="end" font-size="12" font-weight="650" fill="var(--text-primary)">${esc(h.id)}</text><line x1="${L}" x2="${L + w}" y1="${y}" y2="${y}" stroke="var(--gridline)" stroke-width="2"/>`;
       ev.filter((e) => e.hypothesis === h.id).forEach((e) => {
         const x = xs(e.date), c = `var(${DCOLOR[e.direction]})`;
-        const tp = tipHtml(e.title, [["日期", e.date], ["方向", { support: "支持", against: "反对", neutral: "中性" }[e.direction]], ["", e.note], ["来自", e.by === "ai" ? "AI 扫描" : e.by === "me" ? "我自己" : e.by]]);
+        const tp = tipHtml(e.title, [["日期", e.date], ["方向", { support: "支持", against: "反对", neutral: "中性" }[e.direction]], ["", e.note], ["来自", e.by === "ai" ? "AI 扫描" : e.by === "me" ? "我自己" : e.by]].concat(e.source ? [["来源", e.source]] : []));
         const shape = e.direction === "support" ? `<path d="M${x} ${y - 7}L${x + 6} ${y + 4}L${x - 6} ${y + 4}Z" fill="${c}"/>` :
           e.direction === "against" ? `<path d="M${x} ${y + 7}L${x + 6} ${y - 4}L${x - 6} ${y - 4}Z" fill="${c}"/>` : `<circle cx="${x}" cy="${y}" r="5" fill="${c}"/>`;
         const u = safeUrl(e.url);
@@ -796,7 +843,7 @@
         ${t.evidence.length ? `<ul class="ev-list">${t.evidence.slice().reverse().slice(0, 8).map((e) => {
           const u = safeUrl(e.url);
           return `<li><i class="dot" style="background:var(${DCOLOR[e.direction]})"></i><span class="muted">${esc(e.date)} ${esc(e.hypothesis)}</span>
-            <span>${u ? `<a href="${esc(u)}" target="_blank" rel="noopener noreferrer">${esc(e.title)}</a>` : esc(e.title)}${e.note ? " — " + esc(e.note) : ""}</span></li>`;
+            <span>${u ? `<a href="${esc(u)}" target="_blank" rel="noopener noreferrer">${esc(e.title)}</a>` : esc(e.title)}${e.note ? " — " + esc(e.note) : ""}${e.source ? ` <span class="muted">（来源：${esc(e.source)}）</span>` : ""}</span></li>`;
         }).join("")}</ul>` : ""}
         ${t.body ? `<div class="topic__body">${esc(t.body)}</div>` : ""}</div>`;
   }
@@ -813,14 +860,15 @@
     (RUN.stocks || []).forEach((s) => { bySym[s.symbol] = s; });
     const fin = finalistRows();
     const cols = { "观察池": [], "研究中": [], "确认可买": [] };
-    fin.forEach((s) => { if (!s.decision || s.decision === "观察池") cols["观察池"].push(s); });
-    (RUN.stocks || []).forEach((s) => { if (s.decision === "研究中" || s.decision === "确认可买") cols[s.decision].push(s); });
+    fin.forEach((s) => { if (liveStatus(s, data) === "观察池") cols["观察池"].push(s); });
+    (RUN.stocks || []).forEach((s) => { const st = liveStatus(s, data); if (st === "研究中" || st === "确认可买") cols[st].push(s); });
     const mini = (s) => {
       const own = hub ? [] : topicsFor(topics, s.symbol).filter((t) => t.kind !== "theme");
       const ev = [].concat.apply([], own.map((t) => t.evidence)), hy = own.reduce((n, t) => n + t.hypotheses.length, 0);
       const sup = ev.filter((e) => e.direction === "support").length, ag = ev.filter((e) => e.direction === "against").length;
       const tr = hub ? "" : own.length ? `${hy} 条假设 · 支持 ${sup} · 反对 ${ag}` : "没开跟踪";
-      return `<div class="board-card" data-href="#/stock/${esc(encodeURIComponent(s.symbol))}/research"><div class="board-card__top"><b>${esc(s.name)}</b>${verdictTag(s.reason)}</div>
+      const hot = recentEvidence(own).filter((r) => r.e.direction === "against").length;
+      return `<div class="board-card${hot ? " board-card--bad" : ""}" data-href="#/stock/${esc(encodeURIComponent(s.symbol))}/research"><div class="board-card__top"><b>${esc(s.name)}</b><span>${hot ? `<span class="tag tag--bad">近 ${RECENT_DAYS} 天有反对证据</span> ` : ""}${verdictTag(s.reason)}</span></div>
         <div class="board-card__meta">${esc(s.symbol)}${s.rank ? " · 打分第 " + s.rank : ""}${tr ? " · " + tr : ""}</div></div>`;
     };
     const colHint = { "观察池": "粗筛通过，默认在这里", "研究中": "你在研究的", "确认可买": "你研究完、拍板了" };
