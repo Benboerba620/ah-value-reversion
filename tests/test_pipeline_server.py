@@ -27,12 +27,15 @@ def test_demo_funnel(demo_run):
     _, out, info = demo_run
     f = info["funnel"]
     assert info["universe_size"] == 12
-    assert [x["passed"] for x in f] == [9, 7, 6]
+    assert [x["passed"] for x in f] == [9, 7, 6, 5]
     assert f[0]["missing"] == 1               # 新股历史不够
     status = {s["symbol"]: s["status"] for s in info["stocks"]}
     assert status["699004.SH"] == "failed" and status["99902.HK"] == "failed"   # 银行、地产
     assert status["699003.SH"] == "failed"                                       # 现金流差
     assert status["699007.SH"] == "missing"
+    assert status["99903.HK"] == "failed"                                        # ROIC 一直略低于 8%
+    stopped = {s["symbol"]: s["stopped_at"] for s in info["stocks"]}
+    assert stopped["99903.HK"] == "quality" and stopped["699005.SH"] is None      # 周期股 5 年里 4 年过线，过
     # 每只通过的股票都有详情文件，JSON 里没有 NaN
     for sym in info["finalists"]:
         text = (out / "stocks" / f"{sym}.json").read_text(encoding="utf-8")

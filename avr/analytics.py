@@ -214,7 +214,7 @@ NOT_GENERAL = {"bank", "insurance", "securities"}
 
 
 def roic_by_year(fin: pd.DataFrame) -> List[Dict[str, Any]]:
-    """每个财年的 ROIC（只给看板画图用，不参与筛选）。
+    """每个财年的 ROIC（看板画图用；第 4 步「赚钱能力稳定」也用它）。
 
     ROIC = 税后经营利润 ÷ 投入资本
       税后经营利润 = (税前利润 + 利息支出) × (1 − 有效税率)，有效税率 = 所得税 ÷ 税前利润
@@ -256,3 +256,36 @@ def roic_view(fin: pd.DataFrame, as_of: pd.Timestamp, lag_days: int) -> Optional
     rows = roic_by_year(avail)
     # 只认最新那一年：最新年报算不出时不拿更早的年份充数
     return rows[-1] if rows and rows[-1]["fiscal_year"] == int(avail["fiscal_year"].iloc[-1]) else None
+
+
+def correlation_groups(prices: Dict[str, pd.DataFrame], window_days: int, threshold: float) -> List[List[str]]:
+    """按最近 window_days 个交易日的日涨跌相关性分组：两只的相关系数 > threshold 就连在一起，连通的算一组。
+    只返回两只以上的组。行情不足 window_days 一半的股票不参与。"""
+    rets = {}
+    for sym, df in prices.items():
+        if df is None or df.empty:
+            continue
+        s = df.set_index("date")["close"].astype(float).pct_change().dropna().iloc[-window_days:]
+        if len(s) >= window_days // 2:
+            rets[sym] = s
+    if len(rets) < 2:
+        return []
+    corr = pd.DataFrame(rets).corr(min_periods=window_days // 2)
+    syms = list(corr.columns)
+    parent = {s: s for s in syms}
+
+    def find(x: str) -> str:
+        while parent[x] != x:
+            parent[x] = parent[parent[x]]
+            x = parent[x]
+        return x
+
+    for i, a in enumerate(syms):
+        for b in syms[i + 1:]:
+            v = corr.loc[a, b]
+            if pd.notna(v) and v > threshold:
+                parent[find(a)] = find(b)
+    groups: Dict[str, List[str]] = {}
+    for s_ in syms:
+        groups.setdefault(find(s_), []).append(s_)
+    return sorted((sorted(g) for g in groups.values() if len(g) > 1), key=lambda g: (-len(g), g))

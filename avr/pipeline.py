@@ -16,7 +16,8 @@ import numpy as np
 import pandas as pd
 
 from . import __version__
-from .analytics import available_financials, percentile_path, roic_by_year, roic_view
+from .analytics import available_financials, correlation_groups, percentile_path, roic_by_year, roic_view
+from .decisions import DEFAULT as DEFAULT_STATUS, load as load_decisions
 from .config import Config
 from .reasons import load_cards, write_queue
 from .rules import RuleContext, load_rule
@@ -137,7 +138,8 @@ def _detail(ctx: RuleContext, rec: Dict[str, Any], rules: Dict[str, Any]) -> Dic
         if v.get("ok") and (best is None or v["percentile"] < best["percentile"]):
             best = v
     last_close = float(price["close"].iloc[-1])
-    out["plan"] = plan(last_close, best.get("value") if best else None, best.get("median") if best else None, rules)
+    out["plan"] = plan(last_close, best.get("value") if best else None, best.get("median") if best else None, rules,
+                       status=rec.get("decision", DEFAULT_STATUS))
     out["plan"]["price_now"] = last_close
     out["plan"]["price_date"] = price["date"].iloc[-1]
     out["plan"]["metric"] = best.get("metric") if best else None
@@ -198,11 +200,13 @@ def run(cfg: Config, chain: Optional[SourceChain] = None, as_of: Optional[pd.Tim
     log(f"  共 {len(uni)} 只")
 
     ctx = RuleContext(chain, rules, as_of)
+    decisions, decision_problems = load_decisions(cfg.config_dir / "decisions.yaml")
     records = []
     for u in uni:
         sec = normalize(u["symbol"])
         records.append({"symbol": sec.symbol, "name": u["name"], "market": sec.market,
-                        "status": "passed", "stopped_at": None, "steps": {}, "percentile": None})
+                        "status": "passed", "stopped_at": None, "steps": {}, "percentile": None,
+                        "decision": decisions.get(sec.symbol, DEFAULT_STATUS)})
 
     funnel = []
     alive = records
@@ -267,7 +271,7 @@ def run(cfg: Config, chain: Optional[SourceChain] = None, as_of: Optional[pd.Tim
         rec["industry"] = (prof or {}).get("industry", "")
 
     # 看板的 PE-ROIC 四象限图要看整个股票池，所以所有股票都取年报（有缓存，第二次很快）
-    log(f"  取年报算 ROIC（画图用，不参与筛选）：{len(records)} 只")
+    log(f"  取年报算 ROIC（画四象限图用）：{len(records)} 只")
     lag = rules["grid"]["report_lag_days"]
 
     def enrich(rec: Dict[str, Any]) -> None:
@@ -309,6 +313,15 @@ def run(cfg: Config, chain: Optional[SourceChain] = None, as_of: Optional[pd.Tim
             d["percentile"] = rec["percentile"]
             d["industry"] = rec.get("industry", "")
     ranked = sorted(alive, key=lambda r: -r["score"])
+    # 可选：相关性分组（rules.yaml position.correlation_group），只看通过筛选的股票
+    groups_out = None
+    cg = (rules.get("position") or {}).get("correlation_group")
+    if cg:
+        prices = {r["symbol"]: ctx.peek("price", r["symbol"]) for r in alive}
+        groups_out = []
+        for g_ in correlation_groups(prices, cg["window_days"], cg["threshold"]):
+            pct = sum((((details.get(s_) or {}).get("plan") or {}).get("sizing") or {}).get("total_pct", 0) for s_ in g_)
+            groups_out.append({"symbols": g_, "suggested_pct": round(pct, 2), "over": pct > cg["max_group_pct"]})
     for i, rec in enumerate(ranked):
         rec["recommend"] = i < rules["ranking"]["top_n"]
         rec["rank"] = i + 1
@@ -338,6 +351,8 @@ def run(cfg: Config, chain: Optional[SourceChain] = None, as_of: Optional[pd.Tim
         "finalists": [r["symbol"] for r in ranked],
         "reason_queue": len(queue),
         "card_problems": card_problems,
+        "decision_problems": decision_problems,
+        "correlation_groups": groups_out,
         "rules": rules,
         "stocks": records,
     }

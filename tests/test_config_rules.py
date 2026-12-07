@@ -23,7 +23,7 @@ def write_cfg(tmp_path, edit_rules=None, edit_settings=None):
 
 def test_default_config_loads():
     cfg = load()
-    assert cfg.rules["pipeline"] == ["valuation", "sector", "cashflow"]
+    assert cfg.rules["pipeline"] == ["valuation", "sector", "cashflow", "quality"]
 
 
 @pytest.mark.parametrize("edit,msg", [

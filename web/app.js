@@ -336,7 +336,7 @@
       const rp = s.replay, pe = view(s, "pe_ttm"), ro = roicOf(s);
       return `<div class="stock-card${i >= SHOW ? " is-more" : ""}" data-href="#/stock/${esc(encodeURIComponent(s.symbol))}">
         <div class="stock-card__top"><div><div class="stock-card__title"><span class="rank-pill">#${s.rank}</span>${esc(s.name)}</div>
-          <div class="stock-card__meta">${esc(s.symbol)} · ${esc(s.industry || "—")}</div></div>
+          <div class="stock-card__meta">${esc(s.symbol)} · ${esc(s.industry || "—")} ${decisionTag(s.decision)}</div></div>
           ${scoreRing(s.score)}</div>
         <div class="stock-card__block"><div class="stock-card__block-k"><span>估值在自身历史里的分位</span><b>${num(s.percentile, 1)}%</b></div>${pctBarSVG(s.percentile, RUN.rules.valuation.max_percentile)}</div>
         <div class="stock-card__block"><div class="stock-card__block-k"><span>按规则回放 ${rp ? signed(rp.total_return_on_budget) : "—"}</span><span>一直持有 ${rp ? signed(rp.buy_and_hold) : "—"}</span></div>${rp ? vsBarsSVG(rp.total_return_on_budget, rp.buy_and_hold, vsScale) : ""}</div>
@@ -431,7 +431,7 @@
         const step = s.stopped_at ? s.steps[s.stopped_at] : null;
         const ro = roicOf(s);
         return `<div class="all-row click" data-href="#/stock/${esc(encodeURIComponent(s.symbol))}">
-          <div><div class="all-row__name">${esc(s.name)}</div><div class="all-row__sub">${esc(s.symbol)} · ${s.market === "HK" ? "港股" : "A 股"}</div></div>
+          <div><div class="all-row__name">${esc(s.name)}</div><div class="all-row__sub">${esc(s.symbol)} · ${s.market === "HK" ? "港股" : "A 股"}${s.status === "passed" ? " " + decisionTag(s.decision) : ""}</div></div>
           ${stepsHtml(s)}
           <div class="svg-wrap" style="max-width:220px">${pctBarSVG(s.percentile, thr)}</div>
           <div>${roicMini(ro)}</div>
@@ -646,7 +646,8 @@
       `<p class="muted">还没有原因卡。对你的 AI 说「查一下 ${esc(d.symbol)} 为什么便宜，写成原因卡」，它查完会更新看板。</p>`;
     const first = used[0] && d.valuation_paths[used[0]] ? used[0] : metrics[0];
     const stat = (k, v) => `<div class="mini-stat"><div class="mini-stat__k">${esc(k)}</div><div class="mini-stat__v">${v}</div></div>`;
-    app.innerHTML = header(d.name, `${esc(d.symbol)} · ${esc(d.industry || "")}`) +
+    const gr = RUN.rules.grid, rightPlan = plan && plan.entry === "right", sz = plan && plan.sizing;
+    app.innerHTML = header(d.name, `${esc(d.symbol)} · ${esc(d.industry || "")} ${decisionTag((rec || {}).decision)}`) +
       `<a class="back" href="#/">← 总览</a>
       <div class="mini-stats">
         ${stat("打分", num(d.score, 0))}
@@ -669,7 +670,8 @@
         <div class="svg-wrap">${campaignBarsSVG(rp.campaigns, op)}</div></div>
       <div class="grid">
         <div class="panel"><h2>监控清单</h2><p class="hint">基本面按最新年报计算；任何一盏灯变红，按规则停止加格。</p>${monitorHtml(d.monitor)}
-          ${plan ? `<h2 style="margin-top:16px">如果今天开始</h2><p class="hint">现价 ${num(plan.price_now)}（${esc(plan.price_date)}），每跌 ${esc(RUN.rules.grid.step_pct)}% 加一格，最多 ${esc(RUN.rules.grid.max_lots)} 格。左边红色是止损以下，右边绿色是估值回到中位数的空间。</p><div class="svg-wrap">${planRulerSVG(plan)}</div>` : ""}</div>
+          ${plan ? `<h2 style="margin-top:16px">如果今天开始</h2><p class="hint">现价 ${num(plan.price_now)}（${esc(plan.price_date)}），${rightPlan ? `右侧买入：等收盘站上 ${esc(gr.right_ma_days)} 日均线再买第 1 格，之后每涨` : "每跌"} ${esc(gr.step_pct)}% 加一格，最多 ${esc(gr.max_lots)} 格。左边红色是止损以下，右边绿色是估值回到中位数的空间。</p><div class="svg-wrap">${planRulerSVG(plan)}</div>
+          ${sz ? `<p>建议仓位：这只现在是「${esc(sz.status)}」，按规则最多占总资金 <b>${num(sz.total_pct, 1)}%</b>，每格约 <b>${num(sz.per_lot_pct, 2)}%</b>。最多同时拿 ${esc(sz.max_positions)} 只。改状态对 AI 说「把${esc(d.name)}改成研究中」或「确认可买」。</p>` : ""}` : ""}</div>
         <div class="panel"><h2>AI 查的原因</h2>${cardHtml}</div>
         ${trackPanel}
         <div class="panel"><h2>每一步的判断</h2>${stepFlowHtml(d.steps)}</div>
@@ -818,6 +820,27 @@
       ${probs ? `<div class="panel"><h2>格式有问题的卡</h2><ul>${probs}</ul></div>` : ""}`;
   }
 
+  // 细筛状态（config/decisions.yaml）：观察池 / 研究中 / 确认可买
+  function decisionTag(st) {
+    if (!st) return "";
+    const cls = st === "确认可买" ? "tag--good" : st === "研究中" ? "tag--warn" : "tag--muted";
+    return `<span class="tag ${cls}" title="细筛状态，写在 config/decisions.yaml，只有你说了 AI 才改">${esc(st)}</span>`;
+  }
+  // 仓位三档示意：横条长度按占总资金的 %
+  function tierBarsHtml(pos) {
+    const rows = [["观察池", "观察仓", pos.observe_pct, "--cat-3"], ["研究中", "研究清楚后", pos.research_pct, "--cat-4"], ["确认可买", "信仰仓", pos.confirmed_pct, "--cat-1"]];
+    const max = Math.max(pos.max_single_pct, ...rows.map((r) => r[2])) || 1;
+    return `<div class="tier-bars">${rows.map((r) => `<div class="tier-row"><span class="tier-row__k">${esc(r[0])}<small>${esc(r[1])}</small></span>
+      <span class="tier-row__bar"><i style="width:${Math.min(r[2], pos.max_single_pct) / max * 100}%;background:var(${r[3]})"></i></span><b>${esc(Math.min(r[2], pos.max_single_pct))}%</b></div>`).join("")}
+      <div class="tier-row tier-row--cap"><span class="tier-row__k">单只上限</span><span class="tier-row__bar"><i style="width:${pos.max_single_pct / max * 100}%"></i></span><b>${esc(pos.max_single_pct)}%</b></div></div>`;
+  }
+  function partHead(no, title, sub) {
+    return `<div class="part-head"><span class="part-no">${esc(no)}</span><div><h2>${esc(title)}</h2><p>${sub}</p></div></div>`;
+  }
+  function onOff(on, text) {
+    return `<li class="opt ${on ? "opt--on" : ""}"><span class="tag ${on ? "tag--good" : "tag--muted"}">${on ? "开" : "没开"}</span> ${text}</li>`;
+  }
+
   // ---------- 规则：用大白话和示意图讲每一步，改规则交给用户的 AI ----------
   function flatRules(o, pre, out) {
     out = out || {};
@@ -832,7 +855,15 @@
   }
   function ruleBlock(no, title, plain, visual, ask, count) {
     return `<section class="panel rule-block"><div class="rule-block__head"><span class="rule-no">${esc(no)}</span><h2>${esc(title)}</h2>${count || ""}</div>
-      <div class="rule-block__body"><div class="rule-block__text">${plain}</div><div class="rule-block__viz">${visual}</div></div>${sayAI(ask)}</section>`;
+      <div class="rule-block__body${visual ? "" : " rule-block__body--text"}"><div class="rule-block__text">${plain}</div>${visual ? `<div class="rule-block__viz">${visual}</div>` : ""}</div>${ask ? sayAI(ask) : ""}</section>`;
+  }
+  // 相关性分组的结果（开了 position.correlation_group 才有）
+  function correlationHtml() {
+    const gs = RUN.correlation_groups;
+    if (!gs) return "";
+    if (!gs.length) return `<p class="hint">这次通过筛选的股票里，没有涨跌高度同步的组。</p>`;
+    const nm = {}; (RUN.stocks || []).forEach((x) => { nm[x.symbol] = x.name; });
+    return `<ul>${gs.map((gr) => `<li>${gr.symbols.map((x) => esc(nm[x] || x)).join("、")}：建议仓位合计 <b>${num(gr.suggested_pct, 1)}%</b>${gr.over ? ' <span class="tag tag--warn">超过上限</span>' : ""}</li>`).join("")}</ul>`;
   }
   // 估值分位尺：0~100，够低的区域、卖出线
   function pctRulerSVG(maxP, exitP) {
@@ -921,22 +952,26 @@
     const ms = (v.metrics || []).map((m) => metricName[m] || m);
     const chips = (arr, cls) => (arr || []).map((k) => `<span class="kw ${cls || ""}">${esc(k)}</span>`).join("");
     const pipe = R0.pipeline || [];
-    const flowNames = { valuation: "估值够低", sector: "行业适用", cashflow: "现金流过关" };
+    const flowNames = { valuation: "估值够低", sector: "行业适用", cashflow: "现金流过关", quality: "赚钱能力稳定" };
+    const q = R0.quality || {}, buy = R0.buy || {}, pos = R0.position, rs = R0.respond || g, risk = R0.risk, rep = R0.replay || g;
+    const dec = { "研究中": 0, "确认可买": 0 }; (RUN.stocks || []).forEach((x) => { if (dec[x.decision] != null) dec[x.decision]++; });
     const flow = [`<div class="flow-step flow-step--pool"><b>股票池</b><span>${RUN.universe_size} 只</span></div>`]
       .concat(pipe.map((n, i) => `<div class="flow-step"><b>${i + 1}. ${esc(flowNames[n] || stepTitle(n))}</b><span>${fun[n] ? fun[n].passed + " 只通过" : "—"}</span></div>`))
-      .concat([`<div class="flow-step flow-step--ai"><b>AI 查原因</b><span>原因卡</span></div>`, `<div class="flow-step flow-step--ai"><b>网格回放</b><span>${(RUN.finalists || []).length} 只</span></div>`])
+      .concat([`<div class="flow-step flow-step--ai"><b>AI 查原因</b><span>原因卡</span></div>`, `<div class="flow-step flow-step--ai"><b>你拍板</b><span>确认可买 ${dec["确认可买"]} 只</span></div>`])
       .join('<span class="flow-arrow">→</span>');
     const banner = changed.length ? `<div class="panel rule-banner"><b>规则文件改过了，看板上的结果还是旧规则跑的。</b> 改动的项：${changed.slice(0, 6).map((k) => `<code>${esc(k)}</code> ${esc(fu[k] || "无")} → ${esc(ff[k] || "删掉了")}`).join("；")}${changed.length > 6 ? ` 等 ${changed.length} 项` : ""}。${sayAI("用新规则重跑一遍")}</div>` : "";
-    const exitOk = isNum(g.exit_percentile);
-    app.innerHTML = header("规则", "一只股票要连过这几关，才进入「建议深入研究」") + banner +
+    const exitOk = isNum(rs.exit_percentile);
+    const right = buy.entry === "right";
+    app.innerHTML = header("规则", `当前策略：${esc(R0.strategy || "价值回归")}。一套策略分五部分：选股、买入、仓位、应对、风控`) + banner +
       `<div class="panel rule-howto"><div class="rule-howto__icon">AI</div><div><h2>这个页面只用来看，改规则交给你的 AI</h2>
-        <p>每一关下面都有一句示范，复制给你的 AI（Claude Code、Codex、Cursor 都行）。它会改规则文件、检查有没有写错，再重跑一遍让看板更新。也可以一次说好几条，比如「估值门槛放宽到 20% 分位，网格每跌 10% 加一格，改完重跑」。</p></div></div>
-      <div class="panel"><h2>筛选顺序</h2><p class="hint">从左到右一关一关过，前一关没过的股票后面不再看。数字是这次运行的结果。</p><div class="flow">${flow}</div></div>` +
+        <p>每一项下面都有一句示范，复制给你的 AI（Claude Code、Codex、Cursor 都行）。它会改规则文件、检查有没有写错，再重跑一遍让看板更新。也可以一次说好几条，比如「估值门槛放宽到 20% 分位，网格每跌 10% 加一格，改完重跑」。</p></div></div>` +
+      partHead("1/5", "选股", "粗筛用客观门槛，程序自动跑；细筛是主观判断，AI 帮你查，最后你拍板。") +
+      `<div class="panel"><h2>粗筛顺序</h2><p class="hint">从左到右一关一关过，前一关没过的股票后面不再看。数字是这次运行的结果。</p><div class="flow">${flow}</div></div>` +
       ruleBlock("1", "估值够低", `<p>拿现在的 ${esc(ms.join(" 和 "))}，和这只股票<b>自己过去 ${v.lookback_years} 年</b>比，排个位置（分位）。</p>
         <p>排在最便宜的 <b>${v.max_percentile}%</b> 以内才算够低，也就是比过去 ${100 - v.max_percentile}% 的时候都便宜。${(v.metrics || []).length > 1 ? (v.mode === "all" ? "两个指标<b>都要</b>够低。" : "两个指标<b>任一个</b>够低就算过。") : ""}</p>
         <p>上市不满 <b>${v.min_history_years} 年</b>的不看，历史太短，比不出高低。</p>
         <p>周期股只看 PB：利润在谷底时 PE 反而很高，会看错。行业名里带下面这些词的算周期股：</p><div class="kw-list">${chips(v.cyclical_keywords)}</div>`,
-        pctRulerSVG(v.max_percentile, exitOk ? g.exit_percentile : null), `把估值门槛从 ${v.max_percentile}% 分位放宽到 ${Math.min(50, v.max_percentile * 2)}%`, cnt("valuation")) +
+        pctRulerSVG(v.max_percentile, exitOk ? rs.exit_percentile : null), `把估值门槛从 ${v.max_percentile}% 分位放宽到 ${Math.min(50, v.max_percentile * 2)}%`, cnt("valuation")) +
       ruleBlock("2", "行业适用", `<p>下面这些行业<b>直接排除</b>：它们的现金流和负债跟普通公司不是一回事（比如银行的负债就是存款），下一关的现金流标准对它们不适用。</p><p>行业名里带这些词就排除：</p>`,
         `<div class="kw-list kw-list--big">${chips(sc.exclude_keywords, "kw--out")}</div>`, "把地产从排除名单里去掉", cnt("sector")) +
       ruleBlock("3", "现金流过关", `<p>看最近 <b>${cf.years}</b> 个完整财年的年报，四个条件都满足才算过：</p>
@@ -946,18 +981,53 @@
         <li>净负债 ≤ <b>${cf.net_debt_to_ocf_max}</b> 倍的年经营现金流。</li></ol>`,
         yearBoxes(cf.years, cf.ocf_positive_min_years, "经营现金流") + yearBoxes(cf.years, cf.fcf_positive_min_years, "自由现金流") + ratioBarSVG(cf.fcf_to_profit_min) + debtBlocksHtml(cf.net_debt_to_ocf_max),
         `自由现金流只要求 ${Math.max(1, cf.fcf_positive_min_years - 1)} 年为正`, cnt("cashflow")) +
-      ruleBlock("4", "打分排序", `<p>过了前面几关的股票按下面三项打分，满分 100。分数最高的 <b>${rk.top_n}</b> 只标「建议深入研究」。</p>
+      (pipe.includes("quality") ? ruleBlock("4", "赚钱能力稳定", `<p>看最近 <b>${q.years}</b> 个财年的 ROIC（投入资本回报率，怎么算见「说明」页）。</p>
+        <p>其中至少 <b>${q.min_good_years}</b> 年 ROIC ≥ <b>${q.roic_min}%</b> 才算过，用来挡掉偶尔赚一年钱的公司。</p>`,
+        yearBoxes(q.years, q.min_good_years, `ROIC ≥ ${q.roic_min}%`), `ROIC 门槛从 ${q.roic_min}% 改成 ${q.roic_min + 2}%`, cnt("quality")) : "") +
+      ruleBlock("排", "打分排序", `<p>过了粗筛的股票按下面三项打分，满分 100。分数最高的 <b>${rk.top_n}</b> 只标「建议深入研究」。</p>
         <p>AI 原因卡的判断：暂时性的问题得满分，看不清得一半，结构性的问题得 0 分。原因卡还没写的按看不清算。</p>`,
         weightBarHtml(rk), "排序更看重现金流，三项改成 30%、50%、20%") +
-      ruleBlock("5", "网格回放（策略演示，不是投资建议）", `<p>用过去 <b>${g.replay_years}</b> 年的数据模拟：如果当时按这套规则买卖，结果会怎样。每一天只用当天以前能看到的数据。</p>
-        <ul><li>出现估值信号后，第二天开盘买第 1 格。</li>
-        <li>之后每比上一格的买入价再跌 <b>${g.step_pct}%</b>，加一格，最多 <b>${g.max_lots}</b> 格，每格金额相同。</li>
-        <li>估值分位回到 <b>${g.exit_percentile}%</b> 以上（${g.exit_percentile === 50 ? "历史中位数" : "这个位置"}），全部卖出。</li>
-        <li>${isNum(g.stop_loss_pct) ? `收盘价比平均成本低 <b>${g.stop_loss_pct}%</b>，全部止损。` : "不设止损。"}</li>
-        ${g.halt_on_fundamental_break ? "<li>新年报显示现金流不再过关，就不再加格（已买的不卖）。</li>" : ""}
-        <li>卖出后至少隔 <b>${g.cooldown_days}</b> 天才重新开始。年报在财年结束 ${g.report_lag_days} 天后（A 股按公告日）才算看得到。</li></ul>`,
-        gridDiagramSVG(g), `网格每跌 ${g.step_pct + 2}% 加一格，止损改成 ${isNum(g.stop_loss_pct) ? g.stop_loss_pct - 10 : 25}%`) +
-      `<div class="grid"><div class="panel"><h2>数据不全时</h2><p>${R0.on_missing === "pass" ? "当作<b>过了</b>，宽松一些。不过回放要求现金流明确过关才买，这类股票在回放里不会买入。" : "当作<b>没过</b>，宁可漏掉也不放进来。全部股票页里这类股票标「数据不足」。"}</p>${sayAI(R0.on_missing === "pass" ? "数据不全的股票当作没过" : "数据不全的股票先放过，我自己看")}</div>
+      ruleBlock("细", "细筛：你拍板", `<p>动态壁垒在加强还是减弱、空间在变大还是变小，这些没有客观门槛。AI 查原因、写原因卡，帮你研究；<b>结论由你定</b>。</p>
+        <ul><li><b>观察池</b>：粗筛通过就是，不用写。</li><li><b>研究中</b>：你开始研究了。</li><li><b>确认可买</b>：你研究完、拍板了。</li></ul>
+        <p>状态写在 <code>config/decisions.yaml</code>，决定下面「仓位」给多少。AI 不替你改，你说了才改。</p>`,
+        `<div class="kw-list kw-list--big"><span class="kw">观察池</span><span class="flow-arrow">→</span><span class="kw">研究中 ${dec["研究中"]} 只</span><span class="flow-arrow">→</span><span class="kw">确认可买 ${dec["确认可买"]} 只</span></div>`,
+        "把上汽集团改成确认可买") +
+      partHead("2/5", "买入", "什么价格算低、什么时机买。") +
+      ruleBlock("价", "价格：估值够低", `<p>价格标准就是上面第 1 关：估值在自己过去 ${v.lookback_years} 年里排进最便宜的 <b>${v.max_percentile}%</b>，就出现买入信号。</p>`,
+        pctRulerSVG(v.max_percentile, exitOk ? rs.exit_percentile : null), `估值门槛改成 ${Math.max(5, v.max_percentile / 2)}% 分位，更严一些`) +
+      ruleBlock("时", right ? "时机：右侧，等企稳再买" : "时机：左侧，越跌越买", right ?
+        `<p>出现估值信号后<b>先不买</b>，等收盘价第一次站上 <b>${buy.right_ma_days}</b> 日均线（企稳）再买第 1 格。还没企稳估值就回升了，这次信号作废。</p>
+        <p>之后每比上一格的买入价再<b>涨</b> <b>${buy.step_pct}%</b> 加一格，最多 <b>${buy.max_lots}</b> 格，每格金额相同。</p>` :
+        `<p>出现估值信号后，第二天开盘买第 1 格。</p><p>之后每比上一格的买入价再<b>跌</b> <b>${buy.step_pct}%</b> 加一格，最多 <b>${buy.max_lots}</b> 格，每格金额相同。</p>
+        <p>另一种做法是右侧：等企稳再买、越涨越买。想看两种做法的回放对比，改成右侧重跑一遍。</p>`,
+        right ? "" : gridDiagramSVG(g), right ? "改回左侧：信号出现就买，越跌越买" : `改成右侧买入：等收盘站上 20 日均线再买`) +
+      partHead("3/5", "仓位", "每只股票买多少，按你给它的细筛状态定。") +
+      (pos ? ruleBlock("仓", "三档仓位", `<p>按 <code>config/decisions.yaml</code> 里的状态给建议仓位（占总资金的 %），再平均分到 ${buy.max_lots} 格：</p>
+        <ul><li>观察池：<b>${pos.observe_pct}%</b>，每格约 ${num(Math.min(pos.observe_pct, pos.max_single_pct) / buy.max_lots, 2)}%。</li>
+        <li>研究中：<b>${pos.research_pct}%</b>。</li><li>确认可买：<b>${pos.confirmed_pct}%</b>。</li></ul>
+        <p>单只最多 <b>${pos.max_single_pct}%</b>，最多同时拿 <b>${pos.max_positions}</b> 只。个股页「如果今天开始」按这个给建议。</p>
+        <p class="hint">${pos.correlation_group ? `已开相关性分组：过去 ${pos.correlation_group.window_days} 个交易日涨跌相关系数超过 ${pos.correlation_group.threshold} 的算同一组，同一组合计不超过 ${pos.correlation_group.max_group_pct}%。` : "相关性分组没开：开了以后，涨跌高度同步的股票算一组，同一组合计设上限，防止看似分散、其实押同一个因子。"}</p>
+        ${correlationHtml()}`,
+        tierBarsHtml(pos), pos.correlation_group ? "关掉相关性分组" : "打开相关性分组，同一组合计不超过 30%") :
+        `<div class="panel"><p>规则文件里没写仓位（position 段）。${sayAI("按三档仓位设置：观察仓 2%、研究中 5%、确认可买 10%，单只最多 10%")}</p></div>`) +
+      partHead("4/5", "应对", "买之前就想好：涨了、跌了、基本面变了怎么办。买入以后人就不客观了。") +
+      ruleBlock("应", "卖出和停止加格", `<ul>
+        <li>估值分位回到 <b>${rs.exit_percentile}%</b> 以上（${rs.exit_percentile === 50 ? "历史中位数" : "这个位置"}），全部卖出。</li>
+        <li>${isNum(rs.stop_loss_pct) ? `收盘价比平均成本低 <b>${rs.stop_loss_pct}%</b>，全部止损。` : "不设止损。"}</li>
+        ${rs.halt_on_fundamental_break ? "<li>新年报显示现金流不再过关，就不再加格。</li>" : ""}
+        <li>卖出后至少隔 <b>${rs.cooldown_days}</b> 天才重新开始。</li></ul>
+        <p>可选项，默认不开：</p><ul class="opts">
+        ${onOff(isNum(rs.take_profit_half_percentile), isNum(rs.take_profit_half_percentile) ? `分批止盈：估值分位先回到 <b>${rs.take_profit_half_percentile}%</b> 卖一半，回到 ${rs.exit_percentile}% 再卖剩下的。` : "分批止盈：估值回升到一半先卖一半。")}
+        ${onOff(!!rs.sell_on_fundamental_break, "基本面变坏（现金流不再过关）直接卖出，而不只是停止加格。")}
+        ${onOff(isNum(rs.max_hold_years), isNum(rs.max_hold_years) ? `时间止损：买入满 <b>${rs.max_hold_years}</b> 年估值还没回到 ${rs.exit_percentile}%，卖出。` : "时间止损：买入满几年估值还没回归就卖出。")}</ul>`,
+        "", isNum(rs.take_profit_half_percentile) ? "关掉分批止盈" : "打开分批止盈：估值回到 30% 分位先卖一半") +
+      partHead("5/5", "风控", "组合层面的纪律。本项目不模拟整个组合，写下来提醒自己照做。") +
+      (risk ? ruleBlock("风", "回撤降仓", `<ul>${risk.drawdown_steps.map((st) => `<li>组合从最高点回撤 <b>${st[0]}%</b>，所有持仓按比例降到 <b>${st[1] / 10}</b> 成。</li>`).join("")}
+        <li>回撤收窄到 <b>${risk.recover_within_pct}%</b> 以内，再等 <b>${risk.wait_days}</b> 个交易日，才恢复满仓。</li></ul>`, "", "回撤 12% 才开始降仓") :
+        `<div class="panel"><p>没设。要设可以对 AI 说下面这句，它会按「回撤 10% 降到 7 成、回撤 15% 降到 5 成，收窄到 5% 以内再等 20 个交易日恢复」写进去，并问你要不要改数字。</p>${sayAI("帮我设上组合风控")}</div>`) +
+      `<div class="grid"><div class="panel"><h2>回放设置</h2><p>回放过去 <b>${rep.replay_years}</b> 年，每一天只用当天以前能看到的数据。年报在财年结束 ${rep.report_lag_days} 天后（A 股按公告日）才算看得到。每笔买卖按单边 <b>${isNum(rep.cost_pct) ? rep.cost_pct : 0}%</b> 扣交易成本。</p>
+        <p>回放是一只一只股票的，不是整个组合。想看全股票池每一只按规则回放的结果，对 AI 说「跑一遍回测」。</p>${sayAI("跑一遍回测")}</div>
+        <div class="panel"><h2>数据不全时</h2><p>${R0.on_missing === "pass" ? "当作<b>过了</b>，宽松一些。不过回放要求现金流明确过关才买，这类股票在回放里不会买入。" : "当作<b>没过</b>，宁可漏掉也不放进来。全部股票页里这类股票标「数据不足」。"}</p>${sayAI(R0.on_missing === "pass" ? "数据不全的股票当作没过" : "数据不全的股票先放过，我自己看")}</div>
         <div class="panel"><h2>估值地图的分界线</h2><p>只影响画图，不影响筛选。ROIC 高于 <b>${ch.quadrant_roic}%</b> 算回报高；PE 分界线${isNum(ch.quadrant_pe) ? `是 <b>${ch.quadrant_pe}</b>` : "用股票池的中位数"}，PB 分界线${isNum(ch.quadrant_pb) ? `是 <b>${ch.quadrant_pb}</b>` : "用股票池的中位数"}。</p>${sayAI("四象限的 ROIC 分界线改成 15%")}</div></div>
       <details class="panel raw-rules"><summary>看原始规则文件（给 AI 和想自己改的人）</summary><p class="hint">文件在 config/rules.yaml。每一项上方都有中文注释。</p><pre class="code">${esc(r.text || JSON.stringify(used, null, 2))}</pre></details>`;
     app.querySelectorAll("[data-copy]").forEach((b) => b.addEventListener("click", () => {
@@ -976,7 +1046,7 @@
       <li><b>现金流</b>：经营现金流、自由现金流连续为正，利润有现金支撑，负债不重。用来挡住「便宜是因为真的不行了」的价值陷阱。</li>
       <li><b>AI 查原因</b>：由你自己的 AI 上网查，判断便宜的原因是暂时性还是结构性，写成带出处的原因卡。之后想持续研究，用「跟踪」页记假设和证据。</li>
       <li><b>网格回放和监控</b>：按规则回放过去几年：信号出现买第一格，每跌一段加一格，估值回到中位数卖出，基本面变坏停止加格。</li></ol>
-      <h2>图里的 ROIC 怎么算</h2><p>ROIC（投入资本回报率）=（税前利润 + 利息支出）×（1 − 有效税率）÷（股东权益合计 + 有息负债），用最新一份已经公布的年报。有效税率 = 所得税 ÷ 税前利润，限制在 0~50%。银行、保险、券商不算。ROIC 只用来画图，不参与筛选和打分。</p>
+      <h2>图里的 ROIC 怎么算</h2><p>ROIC（投入资本回报率）=（税前利润 + 利息支出）×（1 − 有效税率）÷（股东权益合计 + 有息负债），用最新一份已经公布的年报。有效税率 = 所得税 ÷ 税前利润，限制在 0~50%。银行、保险、券商不算。第 4 步「赚钱能力稳定」看最近几年的 ROIC；四象限图用最新一年的 ROIC。ROIC 不参与打分。</p>
       <h2>回放怎么避免「事后诸葛亮」</h2><p>每一天只用当天以前的估值历史算分位，只用当天已经公布的年报判断现金流，信号在收盘后才知道、下一个交易日开盘才成交。</p>
       <h2>局限</h2><ul><li>免费数据可能有缺漏和误差；估值历史约 10 年，大约每周一个点（启用 Tushare 后 A 股每个交易日一个点）。</li>
       <li>回放用前复权价格（已含分红再投入），不计交易费用和停牌；股票池用的是现在的成分股（会高估历史表现）。</li>

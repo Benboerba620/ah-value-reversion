@@ -38,6 +38,7 @@ curl -fsSL https://raw.githubusercontent.com/Benboerba620/visual-stock/main/inst
 | 列出今天该扫描的跟踪（写进 `tracking/_scan.md`） | `./avr.sh track` |
 | 只跑指定股票 | `./avr.sh run --symbols 600519 00700` |
 | 改完规则后检查 | `./avr.sh check` |
+| 全股票池回测：每一只都按规则回放，结果写进 `data/out/backtest.csv`（第一次要下载每只的行情，比较慢） | `./avr.sh backtest`（试跑加 `--limit 20`） |
 | 看某只股票从各数据源取到了什么 | `./avr.sh probe 600519`（加 `--no-cache` 不用缓存） |
 | 换端口 | `./avr.sh serve --port 8766` |
 | 跑测试 | `.venv/bin/python -m pip install -r requirements-dev.txt`，然后 `.venv/bin/python -m pytest -q` |
@@ -47,6 +48,7 @@ curl -fsSL https://raw.githubusercontent.com/Benboerba620/visual-stock/main/inst
 | 文件 | 管什么 |
 |---|---|
 | `config/rules.yaml` | 所有筛选和网格的门槛，每项上面有中文注释 |
+| `config/decisions.yaml` | 细筛：你标的「研究中」「确认可买」，决定建议仓位 |
 | `config/settings.yaml` | 股票池（中证指数代码）、数据源顺序、缓存时间、端口 |
 | `data/custom/` | 放你自己的 CSV 数据，格式见 `avr/sources/csv_source.py` 开头 |
 | `data/cache/` | 下载缓存，删掉会重新下载 |

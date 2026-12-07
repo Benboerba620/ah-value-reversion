@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<!-- 「一套策略的五个部分」长图（README 和公众号文章用）。数字是手写的：2026-12-07 完整股票池的漏斗和 config/rules.yaml 的默认值，规则或默认值改了要跟着改。
+     生成 PNG：用 Chrome 无界面截图，宽 1080、--force-device-scale-factor=2，再裁掉底部空白，存成 docs/strategy-five-parts.png。 -->
+<html lang="zh-CN"><head><meta charset="utf-8"><title>五部分</title>
+<style>
+:root{--ink:#17243a;--sub:#526278;--mute:#8a97aa;--line:#e3e9f1;--bg:#f4f7fb;--card:#fff;--c1:#256bd6;--c2:#d67939;--c3:#23a5a1;--c4:#f0a226;--c5:#7666d5;--bad:#c2410c;--good:#15803d}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);font-family:"PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;color:var(--ink)}
+.page{width:1080px;padding:64px 56px 48px}
+h1{font-size:52px;margin:0 0 10px;letter-spacing:1px}
+.lead{font-size:26px;color:var(--sub);margin:0 0 40px;line-height:1.6}
+.card{background:var(--card);border-radius:24px;padding:36px 40px;margin-bottom:28px;box-shadow:0 1px 0 var(--line)}
+.head{display:flex;align-items:center;gap:18px;margin-bottom:18px}
+.no{width:60px;height:60px;border-radius:16px;color:#fff;font-size:30px;font-weight:800;display:grid;place-items:center;flex:none}
+.head h2{font-size:38px;margin:0}.head span{font-size:24px;color:var(--sub)}
+p,li{font-size:26px;line-height:1.65;margin:6px 0}ul{padding-left:30px;margin:6px 0}
+b{color:var(--ink)}.mute{color:var(--mute);font-size:22px}
+svg text{font-family:inherit}
+svg{width:100%;height:auto;display:block}
+.tiers div{display:grid;grid-template-columns:150px 1fr 80px;align-items:center;gap:16px;font-size:24px;margin:12px 0}
+.tiers i{display:block;height:22px;border-radius:11px}
+.tiers .track{background:#edf2f8;border-radius:11px}
+.tiers b{text-align:right}
+.pill{display:inline-block;padding:4px 16px;border-radius:999px;background:#edf2f8;color:var(--sub);font-size:22px;margin-right:8px}
+.foot{font-size:22px;color:var(--mute);text-align:center;margin-top:30px;line-height:1.7}
+</style></head><body><div class="page">
+<h1>一套策略的五个部分</h1>
+<p class="lead">以「价值回归」为例：找估值跌到自己历史低位、现金流还健康的 A 股和港股。每个数字都能改。</p>
+
+<div class="card"><div class="head"><div class="no" style="background:var(--c1)">1</div><h2>选股</h2><span>粗筛靠门槛，细筛你拍板</span></div>
+<svg viewBox="0 0 984 330"><g font-size="24"><text x="0" y="26" fill="#17243a">股票池：沪深300 + 港股通50</text><text x="984" y="26" text-anchor="end" font-weight="800">350 只</text><rect x="0" y="38" width="984" height="14" rx="7" fill="#edf2f8"/><rect x="0" y="38" width="984" height="14" rx="7" fill="#dbe7fa"/><text x="0" y="92" fill="#17243a">① 估值在自己 10 年里最便宜的 10%</text><text x="984" y="92" text-anchor="end" font-weight="800">136</text><rect x="0" y="104" width="984" height="14" rx="7" fill="#edf2f8"/><rect x="0" y="104" width="382" height="14" rx="7" fill="#b9d0f5"/><text x="0" y="158" fill="#17243a">② 排除银行、保险、券商、地产</text><text x="984" y="158" text-anchor="end" font-weight="800">107</text><rect x="0" y="170" width="984" height="14" rx="7" fill="#edf2f8"/><rect x="0" y="170" width="301" height="14" rx="7" fill="#8fb3ee"/><text x="0" y="224" fill="#17243a">③ 现金流：5 年里经营现金流全为正，利润 6 成以上变成现金</text><text x="984" y="224" text-anchor="end" font-weight="800">36</text><rect x="0" y="236" width="984" height="14" rx="7" fill="#edf2f8"/><rect x="0" y="236" width="101" height="14" rx="7" fill="#5c8fe3"/><text x="0" y="290" fill="#17243a">④ 赚钱能力稳定：5 年里至少 4 年 ROIC ≥ 8%</text><text x="984" y="290" text-anchor="end" font-weight="800">28</text><rect x="0" y="302" width="984" height="14" rx="7" fill="#edf2f8"/><rect x="0" y="302" width="79" height="14" rx="7" fill="#256bd6"/></g></svg>
+<p style="margin-top:14px">粗筛之后是<b>细筛</b>：壁垒在加强还是减弱、空间在变大还是变小，没有客观门槛。AI 帮你查「为什么便宜」，结论你自己定：</p>
+<p><span class="pill">观察池</span>→ <span class="pill">研究中</span>→ <span class="pill" style="background:#dcfce7;color:var(--good)">确认可买</span></p>
+<p class="mute">数字是 2026-12-07 用免费数据跑的实际结果</p></div>
+
+<div class="card"><div class="head"><div class="no" style="background:var(--c3)">2</div><h2>买入</h2><span>多低算低，什么时候买</span></div>
+<svg viewBox="-10 0 1004 120"><g font-size="22">
+<rect x="0" y="44" width="984" height="22" rx="11" fill="#edf2f8"/><rect x="0" y="44" width="98" height="22" rx="11" fill="var(--c3)"/>
+<text x="0" y="30" fill="var(--c3)" font-weight="700">≤ 10%：出现买入信号</text>
+<line x1="492" x2="492" y1="38" y2="72" stroke="var(--c2)" stroke-width="4"/><text x="492" y="100" text-anchor="middle" fill="var(--c2)" font-weight="700">回到 50%（中位数）：卖出</text>
+<text x="0" y="100" fill="var(--mute)">历史最便宜</text><text x="984" y="100" text-anchor="end" fill="var(--mute)">历史最贵</text></g></svg>
+<ul><li><b>左侧</b>（默认）：信号出现第二天就买第 1 格，之后每跌 8% 加一格，最多 5 格。</li>
+<li><b>右侧</b>（可选）：信号出现后先等，收盘站上 20 日均线再买，之后越涨越买。</li></ul></div>
+
+<div class="card"><div class="head"><div class="no" style="background:var(--c4)">3</div><h2>仓位</h2><span>按你的把握分三档</span></div>
+<div class="tiers">
+<div><span>观察池</span><span class="track"><i style="width:20%;background:var(--c3)"></i></span><b>2%</b></div>
+<div><span>研究中</span><span class="track"><i style="width:50%;background:var(--c4)"></i></span><b>5%</b></div>
+<div><span>确认可买</span><span class="track"><i style="width:100%;background:var(--c1)"></i></span><b>10%</b></div></div>
+<p>占总资金的比例，平均分到每一格。单只最多 10%，最多同时拿 15 只。</p></div>
+
+<div class="card"><div class="head"><div class="no" style="background:var(--c2)">4</div><h2>应对</h2><span>买之前就想好怎么办</span></div>
+<svg viewBox="0 0 984 236"><g font-size="20">
+<path d="M40 40 L120 52 L170 44 L230 88 L280 80 L340 124 L390 116 L450 160 L500 152 L560 196 L600 204 L700 130 L800 70 L900 20" fill="none" stroke="#8a97aa" stroke-width="3" stroke-linejoin="round"/>
+<g fill="var(--c1)"><circle cx="120" cy="52" r="9"/><circle cx="230" cy="88" r="9"/><circle cx="340" cy="124" r="9"/><circle cx="450" cy="160" r="9"/><circle cx="560" cy="196" r="9"/></g>
+<circle cx="900" cy="20" r="9" fill="var(--c2)"/><text x="884" y="26" text-anchor="end" fill="var(--c2)" font-weight="700">估值回到中位数：全部卖出</text>
+<line x1="0" x2="984" y1="222" y2="222" stroke="var(--bad)" stroke-width="2.5" stroke-dasharray="10 7"/><text x="984" y="214" text-anchor="end" fill="var(--bad)" font-weight="700">止损：比平均成本低 30%</text>
+<text x="40" y="120" fill="var(--c1)" font-weight="700">每跌 8% 加一格</text></g></svg>
+<ul><li>估值回到历史中位数，全部卖出；跌破平均成本 30%，全部止损。</li>
+<li>新年报显示现金流不再过关，就<b>不再加格</b>。</li>
+<li class="mute">可选：分批止盈、基本面变坏直接卖、持有满 3 年还没回归就卖。</li></ul></div>
+
+<div class="card"><div class="head"><div class="no" style="background:var(--c5)">5</div><h2>风控</h2><span>组合层面的纪律</span></div>
+<p>默认不设。需要时写下来照做，比如：</p>
+<ul><li>组合从最高点回撤 10%，持仓降到 7 成；回撤 15%，降到 5 成。</li>
+<li>回撤收窄到 5% 以内，再等 20 个交易日才恢复满仓。</li></ul></div>
+
+<p class="foot">策略可视化 visual-stock · github.com/Benboerba620/visual-stock<br>规则跟 AI 说人话就能改 · 方法演示，不是投资建议</p>
+</div></body></html>

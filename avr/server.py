@@ -140,6 +140,13 @@ def make_handler(cfg: Config, demo: bool):
                     parsed = yaml.safe_load(text)
                 except yaml.YAMLError:
                     parsed = None
+                if isinstance(parsed, dict):
+                    from .config import normalize_rules
+
+                    try:  # 统一成新写法再比，旧写法和新写法不算「改过」
+                        parsed = normalize_rules(parsed)
+                    except (KeyError, TypeError):
+                        pass
                 self._json(200, {"text": text, "parsed": parsed if isinstance(parsed, dict) else None,
                                  "settings": (cfg.config_dir / "settings.yaml").read_text(encoding="utf-8")})
                 return

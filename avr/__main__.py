@@ -121,7 +121,7 @@ def cmd_check(args) -> int:
     from .sources import available_sources
 
     cfg = _load_cfg()
-    print("配置：没有问题")
+    print(f"配置：没有问题（当前策略：{cfg.rules.get('strategy', '价值回归')}）")
     print(f"  规则步骤：{' → '.join(cfg.rules['pipeline'])}（已有规则：{', '.join(available_rules())}）")
     print(f"  数据源顺序：{' → '.join(cfg.settings['sources'])}（已有数据源：{', '.join(available_sources())}）")
     cards, problems = load_cards(cfg.root / "reasons")
@@ -145,13 +145,50 @@ def cmd_check(args) -> int:
         own = own_topics(topics)
         if own:
             print(f"  提醒：tracking/ 里有 {len(own)} 份你自己写的跟踪（{', '.join(t['id'] for t in own)}），不会自动搬到 Hub。要搬就让 AI 按 Hub 的假设模板重写。")
-    problems = problems + tproblems
+    from .decisions import load as load_decisions
+
+    decisions, dproblems = load_decisions(cfg.config_dir / "decisions.yaml")
+    counts = {k: sum(1 for v in decisions.values() if v == k) for k in ("研究中", "确认可买")}
+    print(f"细筛状态：研究中 {counts['研究中']} 只，确认可买 {counts['确认可买']} 只" + (f"，{len(dproblems)} 处问题：" if dproblems else ""))
+    for p in dproblems:
+        print(f"  - {p}")
+    problems = problems + tproblems + dproblems
     try:
         import akshare  # noqa: F401
     except ImportError:
         if "akshare" in cfg.settings["sources"]:
             print("提醒：没有安装 akshare，真实数据跑不了。重新运行一键安装（install.sh / install.ps1），或 pip install -r requirements.txt")
     return 1 if problems else 0
+
+
+def cmd_backtest(args) -> int:
+    from .backtest import run_backtest
+    from .pipeline import build_universe
+    from .sources import Cache, SourceChain
+    from .symbols import normalize
+
+    cfg = _load_cfg()
+    chain = SourceChain(cfg.settings["sources"], Cache(cfg.data_dir / "cache", cfg.settings["cache_hours"]))
+    if args.symbols:
+        uni = [{"symbol": normalize(s).symbol, "name": ""} for s in args.symbols]
+    else:
+        uni = build_universe(cfg, chain, print)
+    if args.limit:
+        uni = uni[:args.limit]
+    if not uni:
+        print("股票池是空的：检查 config/settings.yaml 的 universe，或网络是否正常", file=sys.stderr)
+        return 1
+    print(f"回测 {len(uni)} 只股票，每只按规则回放近 {cfg.rules['grid']['replay_years']} 年。第一次要下载每只股票的行情，会比较慢。")
+    s = run_backtest(cfg, uni, chain=chain)
+    pct = lambda x: "—" if x is None else f"{x * 100:+.1f}%"  # noqa: E731
+    print(f"完成，用时 {s['seconds']} 秒。")
+    win = "—" if s["win_rate"] is None else f"{s['win_rate'] * 100:.0f}%"
+    print(f"  {s['stocks']} 只里 {s['replayed']} 只能回放，{s['traded']} 只出现过买入信号，共 {s['campaigns']} 轮完整买卖，胜率 {win}。")
+    print(f"  出现过信号的股票：按规则平均 {pct(s['avg_strategy_return'])}，同期一直持有平均 {pct(s['avg_buy_and_hold'])}，"
+          f"{s['beat_buy_and_hold']}/{s['traded']} 只跑赢一直持有。")
+    print(f"  每只的结果在 {s['path']}（Excel 能直接打开）。")
+    print(f"  注意：股票池是今天的成分股，中途被剔除的公司不在里面，结果会偏好。交易成本按单边 {cfg.rules['grid'].get('cost_pct', 0)}% 扣了。这是一只一只的回放，不是组合回测。")
+    return 0
 
 
 def cmd_track(args) -> int:
@@ -231,12 +268,15 @@ def main(argv=None) -> int:
     p.add_argument("--force", action="store_true", help="已有结果也换成快照")
     p.add_argument("--make", action="store_true", help="维护者用：把当前数据和结果打包成快照")
     sub.add_parser("track", help="列出今天该扫描的跟踪，写进 tracking/_scan.md")
+    p = sub.add_parser("backtest", help="全股票池回测：每一只都按规则回放，结果写进 data/out/backtest.csv")
+    p.add_argument("--limit", type=int, help="只回测股票池前 N 只（试跑用）")
+    p.add_argument("--symbols", nargs="*", help="只回测这几只")
     p = sub.add_parser("probe", help="看某只股票能取到哪些数据")
     p.add_argument("symbol")
     p.add_argument("--no-cache", action="store_true", help="不用缓存，直接问数据源")
     args = parser.parse_args(argv)
     handlers = {"demo": cmd_demo, "run": cmd_run, "serve": cmd_serve, "check": cmd_check, "track": cmd_track, "probe": cmd_probe,
-                "snapshot": cmd_snapshot, "daily": cmd_daily}
+                "snapshot": cmd_snapshot, "daily": cmd_daily, "backtest": cmd_backtest}
     if args.cmd not in handlers:
         parser.print_help()
         return 0

@@ -76,7 +76,6 @@ tr.click:hover td { background: var(--surface-2); }
 .tag--good { background: var(--good-soft); color: var(--good); }
 .tag--warn { background: var(--warning-soft); color: var(--warning); }
 .tag--bad { background: var(--critical-soft); color: var(--critical); }
-.tag--muted { background: var(--surface-3); color: var(--text-secondary); }
 .up { color: var(--critical); } .down { color: var(--good); }
 .chart { height: 340px; width: 100%; }
 .chart--small { height: 260px; }
@@ -306,3 +305,21 @@ pre.code { background: var(--surface-2); border: 1px solid var(--border); border
 .stock-cards.show-all .is-more { display: block; }
 .more-btn { display: block; margin: 14px auto 0; border: 1px solid var(--border); background: var(--surface-1); color: var(--text-secondary); border-radius: var(--radius-pill); padding: 6px 20px; cursor: pointer; font: inherit; }
 .more-btn:hover { color: var(--cat-1); border-color: var(--cat-1); }
+
+/* 0.3：规则页按五部分分节 */
+.part-head { display: flex; gap: 12px; align-items: center; margin: 28px 0 10px; }
+.part-head h2 { margin: 0; font-size: 20px; }
+.part-head p { margin: 2px 0 0; color: var(--text-secondary); font-size: 13px; }
+.part-no { min-width: 40px; height: 36px; padding: 0 6px; border-radius: 10px; background: var(--text-primary); color: var(--surface-1); font-weight: 750; display: grid; place-items: center; font-size: 14px; flex: none; }
+.rule-block__body--text { grid-template-columns: 1fr; }
+.opts { list-style: none; padding-left: 0; }
+.opts .opt { margin: 6px 0; color: var(--text-secondary); }
+.opts .opt--on { color: var(--text-primary); }
+.tier-bars { display: grid; gap: 10px; }
+.tier-row { display: grid; grid-template-columns: 96px 1fr 48px; gap: 10px; align-items: center; font-size: 13px; }
+.tier-row__k small { display: block; color: var(--muted); font-size: 11px; }
+.tier-row__bar { height: 12px; background: var(--surface-3); border-radius: 6px; overflow: hidden; }
+.tier-row__bar i { display: block; height: 100%; border-radius: 6px; background: var(--text-secondary); }
+.tier-row--cap .tier-row__bar i { background: repeating-linear-gradient(45deg, var(--muted) 0 4px, transparent 4px 8px); }
+.tier-row b { text-align: right; }
+.tag--muted { background: var(--surface-3); color: var(--text-secondary); }
