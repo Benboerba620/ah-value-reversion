@@ -305,6 +305,16 @@
     return `<div class="funnel__row"><div class="funnel__label">股票池</div><div class="funnel__bar"><div class="funnel__fill" style="width:100%"></div></div><div class="funnel__nums">${RUN.universe_size} 只</div></div>${rows}
       <div class="legend-items" style="margin-top:4px;font-size:12px;color:var(--text-secondary)"><span class="legend-item"><i class="swatch" style="background:var(--cat-1)"></i>通过，进入下一步</span><span class="legend-item"><i class="swatch" style="background:var(--cat-2);opacity:.55"></i>这一步没过</span><span class="legend-item"><i class="swatch" style="background:var(--muted);opacity:.35"></i>数据不足</span></div>`;
   }
+  // 通过筛选的股票里，AI 原因卡判成暂时性 / 看不清 / 结构性 / 还没查的各几只
+  function verdictBarHtml(fin) {
+    const cnt = { temporary: 0, unclear: 0, structural: 0, none: 0 };
+    fin.forEach((s) => { cnt[s.reason ? s.reason.verdict : "none"]++; });
+    const tot = Math.max(1, fin.length);
+    const seg = (k, color, label) => cnt[k] ? `<div style="width:${cnt[k] / tot * 100}%;background:var(${color})" data-tip="${esc(esc(label) + "：" + cnt[k] + " 只")}"></div>` : "";
+    return `<h2 style="margin-top:16px">AI 查的原因</h2><p class="hint">便宜是暂时的还是长期的。${cnt.none ? `还有 ${cnt.none} 只没查，` : ""}到「研究」页看怎么让 AI 查、每只研究到哪了。</p>
+      <div style="display:flex;height:14px;gap:2px;border-radius:7px;overflow:hidden;margin:8px 0;background:var(--surface-3)">${seg("temporary", "--good", "暂时性")}${seg("unclear", "--warning", "看不清")}${seg("structural", "--critical", "结构性")}${seg("none", "--baseline", "未查")}</div>
+      <div class="legend-items" style="font-size:12px;color:var(--text-secondary)"><span class="legend-item"><i class="dot" style="background:var(--good)"></i>暂时性 ${cnt.temporary}</span><span class="legend-item"><i class="dot" style="background:var(--warning)"></i>看不清 ${cnt.unclear}</span><span class="legend-item"><i class="dot" style="background:var(--critical)"></i>结构性 ${cnt.structural}</span><span class="legend-item"><i class="dot" style="background:var(--baseline)"></i>未查 ${cnt.none}</span></div>`;
+  }
   function finalistRows() {
     const by = {};
     (RUN.stocks || []).forEach((s) => { by[s.symbol] = s; });
@@ -355,7 +365,7 @@
         <p class="hint">按打分排序：估值越低、自由现金流占利润越高、AI 判断原因越偏暂时性，分越高。回放收益按「全部格子的预算」算。点卡片看详情。</p>
         ${fin.length ? `<div class="stock-cards" id="cards">${cards}</div>` : '<div class="empty">这次没有股票通过全部筛选。可以到「规则」页看门槛，或换一个股票池。</div>'}
         ${fin.length > SHOW ? `<button class="more-btn" id="morecards">展开其余 ${fin.length - SHOW} 只</button>` : ""}
-        ${RUN.reason_queue ? `<p class="hint" style="margin-top:12px">有 ${RUN.reason_queue} 只还没有原因卡（或已过期）。对你的 AI 说「把还没有原因卡的股票查清楚为什么便宜」。</p>` : ""}</div>`;
+        ${fin.length ? verdictBarHtml(fin) : ""}</div>`;
     const more = document.getElementById("morecards");
     if (more) more.addEventListener("click", () => {
       const open = document.getElementById("cards").classList.toggle("show-all");
@@ -603,11 +613,11 @@
   function topicMini(t) {
     const sup = t.evidence.filter((e) => e.direction === "support").length, ag = t.evidence.filter((e) => e.direction === "against").length;
     return `<div class="stock-card__block" style="margin-bottom:8px"><div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap">
-      <a href="#/tracking">${esc(t.title)}</a>${t.example ? '<span class="tag tag--muted">示例</span>' : ""}</div>
+      <a href="#/research">${esc(t.title)}</a>${t.example ? '<span class="tag tag--muted">示例</span>' : ""}</div>
       <div class="muted" style="font-size:12px">${t.hypotheses.length} 条假设 · 支持证据 ${sup} · 反对证据 ${ag}</div></div>`;
   }
 
-  async function renderStock(sym) {
+  async function renderStock(sym, focus) {
     setNav("");
     const rec = (RUN.stocks || []).find((s) => s.symbol === sym);
     let d = null, topics = [], hub = null;
@@ -615,9 +625,29 @@
     if (hub) topics = topics.filter((t) => !t.example);
     try { d = await getJSON("/api/stock/" + encodeURIComponent(sym)); } catch (e) { d = null; }
     const tps = topicsFor(topics, sym);
-    const hubNote = hub ? `<p class="muted">假设写在 Hub 工作区。<a href="${esc(hub.url)}" target="_blank" rel="noopener noreferrer">打开 Hub 看板 ↗</a>，在市场页或信号页点这只股票，能看到挂在它下面的假设和确定性。</p>` : "";
-    const trackPanel = `<div class="panel"><h2>跟踪和假设</h2>${hubNote}${tps.length ? tps.map(topicMini).join("") : hub ? "" :
-      `<p class="muted">还没有跟踪这只股票。原因卡是 AI 的初步扫描；想持续研究，对你的 AI 说「帮我给 ${esc(sym)} 开一个跟踪，先提三条值得验证的假设」。</p>`}</div>`;
+    const bySym = {};
+    (RUN.stocks || []).forEach((s) => { bySym[s.symbol] = s; });
+    const nm = rec ? rec.name : sym;
+    const trackHtml = (card) => {
+      if (hub) return `<p class="muted">接入了 Hub，假设和证据写在 Hub 工作区。<a href="${esc(hub.url)}" target="_blank" rel="noopener noreferrer">打开 Hub 看板 ↗</a>，在市场页或信号页点这只股票，能看到挂在它下面的假设和确定性。</p>`;
+      const own = tps.filter((t) => t.kind !== "theme"), themes = tps.filter((t) => t.kind === "theme");
+      const none = card && card.verdict === "structural" ? `<p class="muted">还没有跟踪。原因卡判断是结构性问题，一般不用再开跟踪。</p>` :
+        `<p class="muted">还没有跟踪。看完原因卡觉得值得继续研究，对你的 AI 说「帮我给${esc(nm)}开一个跟踪，先提三条值得验证的假设」。</p>`;
+      return (own.length ? own.map((t) => topicCard(t, bySym)).join("") : none) +
+        (themes.length ? `<p class="hint" style="margin-top:8px">这只也在主题跟踪里（在「研究」页看）：</p>${themes.map(topicMini).join("")}` : "");
+    };
+    const conclusionHtml = (sz) => {
+      const passed = (RUN.finalists || []).indexOf(sym) >= 0, raw = (rec && rec.decision) || "观察池", st = raw === "观察池" && !passed ? "" : raw;
+      if (!st) return `<p class="muted">没通过粗筛，不在观察池。你研究后仍想买，可以对 AI 说「把${esc(nm)}改成研究中」。</p>`;
+      return `<p>现在是 ${decisionTag(st)}。${st === "观察池" ? "通过粗筛的股票默认在观察池。" : ""}</p>` +
+        (sz ? `<p>按「仓位」规则，这一档最多占总资金 <b>${num(sz.total_pct, 1)}%</b>，每格约 <b>${num(sz.per_lot_pct, 2)}%</b>。最多同时拿 ${esc(sz.max_positions)} 只。</p>` : "") +
+        `<p class="hint">研究完由你定状态。对 AI 说「把${esc(nm)}改成研究中」或「改成确认可买」，它写进 <code>config/decisions.yaml</code>，仓位跟着变。</p>`;
+    };
+    const researchPanel = (card, cardBody, sz) => `<div class="panel research" id="research" style="margin-top:var(--panel-gap)"><h2>细筛：研究这只股票</h2>
+      <p class="hint">三步：AI 先查为什么便宜 → 值得继续就开跟踪，写假设、记证据 → 你定状态。所有股票的进度在「研究」页。</p>
+      <div class="rs-step"><div class="rs-no">1</div><div class="rs-body"><h3>AI 查的原因</h3>${cardBody}</div></div>
+      <div class="rs-step"><div class="rs-no">2</div><div class="rs-body"><h3>假设和证据</h3>${trackHtml(card)}</div></div>
+      <div class="rs-step"><div class="rs-no">3</div><div class="rs-body"><h3>你的结论</h3>${conclusionHtml(sz)}</div></div></div>`;
     if (!d) {
       if (!rec) { app.innerHTML = header(sym, "") + '<div class="panel"><p>找不到这只股票。</p></div>'; return; }
       const pb = view(rec, "pb"), pe = view(rec, "pe_ttm"), ro = roicOf(rec);
@@ -627,7 +657,8 @@
           <div class="mini-stat"><div class="mini-stat__k">PE</div><div class="mini-stat__v">${isNum(pe.value) && pe.value > 0 ? num(pe.value, 1) : "—"}</div></div>
           <div class="mini-stat"><div class="mini-stat__k">ROIC</div><div class="mini-stat__v">${ro != null ? num(ro, 1) + "%" : "—"}</div></div></div>
         <div class="grid"><div class="panel"><h2>每一步的判断</h2><p class="hint">这只股票没有通过全部筛选，所以没有做回放。</p>${stepFlowHtml(rec.steps)}</div>
-          <div class="panel"><h2>PB 区间</h2><div class="svg-wrap" style="max-width:240px;margin:auto">${gaugeSVG(pb, "PB")}</div></div>${trackPanel}</div>`;
+          <div class="panel"><h2>PB 区间</h2><div class="svg-wrap" style="max-width:240px;margin:auto">${gaugeSVG(pb, "PB")}</div></div></div>
+        ${tps.length || hub ? researchPanel(null, `<p class="muted">这只没有通过粗筛，AI 不查原因。</p>`, null) : ""}`;
       return;
     }
     const rp = d.replay || {}, sm = rp.summary || {};
@@ -639,11 +670,11 @@
     const ch = RUN.rules.charts || {}, roLine = isNum(ch.quadrant_roic) ? ch.quadrant_roic : 10;
     const cardHtml = card ? `<p>${verdictTag({ verdict: card.verdict, verdict_text: card.verdict_text, stale: card.stale })}
         <span class="muted">把握：${esc({ low: "低", medium: "中", high: "高" }[card.confidence] || card.confidence)} · 写于 ${esc(card.updated)}</span></p>
-        <div class="card-body">${esc(card.body)}</div><h2 style="margin-top:14px">依据</h2><ul class="sources">${card.sources.map((s) => {
+        <div class="card-body">${esc(card.body)}</div><h4 style="margin:12px 0 4px">依据</h4><ul class="sources">${card.sources.map((s) => {
           const u = safeUrl(s.url);
           return `<li>${u ? `<a href="${esc(u)}" target="_blank" rel="noopener noreferrer">${esc(s.title)}</a>` : esc(s.title)} <span class="muted">${esc(s.date)}</span></li>`;
         }).join("")}</ul>` :
-      `<p class="muted">还没有原因卡。对你的 AI 说「查一下 ${esc(d.symbol)} 为什么便宜，写成原因卡」，它查完会更新看板。</p>`;
+      `<p class="muted">还没有原因卡。对你的 AI 说「查一下${esc(d.name)}为什么便宜，写成原因卡」，它查完会更新看板。</p>`;
     const first = used[0] && d.valuation_paths[used[0]] ? used[0] : metrics[0];
     const stat = (k, v) => `<div class="mini-stat"><div class="mini-stat__k">${esc(k)}</div><div class="mini-stat__v">${v}</div></div>`;
     const gr = RUN.rules.grid, rightPlan = plan && plan.entry === "right", sz = plan && plan.sizing;
@@ -664,17 +695,16 @@
         <div class="panel"><h2>ROIC 逐年</h2><p class="hint">ROIC = 税后经营利润 ÷（股东权益 + 有息负债）。只用已经公布的年报。悬停看分子分母。</p><div class="svg-wrap">${roicBarsSVG(d.roic_years, roLine)}</div></div>
         <div class="panel"><h2>现金流（最近 ${esc(RUN.rules.cashflow.years)} 个财年）</h2><p class="hint">自由现金流 = 经营现金流 − 资本开支。绿色柱子长期比紫色（利润）矮，说明利润没有变成现金。</p><div class="svg-wrap">${cashBarsSVG(cf.years)}</div></div>
       </div>
+      <div class="panel" style="margin-top:var(--panel-gap)"><h2>粗筛每一步的判断</h2>${stepFlowHtml(d.steps)}</div>
+      ${researchPanel(card, cardHtml, sz)}
       <div class="panel" style="margin-top:var(--panel-gap)"><h2>网格回放（近 ${esc(RUN.rules.grid.replay_years)} 年）</h2><p class="hint">箭头是回放里的买卖点。${op ? "目前回放中持有，虚线是持仓均价和下一格。" : "虚线是「如果今天开始」的计划格子和止损线。"}青色虚线：估值回到中位数时的大致价格（假设账面或盈利不变）。</p>
         ${rp.ok ? '<div class="chart" id="c2"></div>' : `<div class="empty">${esc(rp.note || "没有回放")}</div>`}
         <h2 style="margin-top:14px">每一轮赚了多少</h2><p class="hint">按实际投入算。红色赚钱、绿色亏钱（A 股习惯）；虚线框是还没卖的这一轮。最大回撤 ${signed(sm.max_drawdown)}，完成 ${sm.campaigns == null ? "—" : sm.campaigns} 轮，赚钱 ${sm.wins == null ? "—" : sm.wins} 轮。</p>
         <div class="svg-wrap">${campaignBarsSVG(rp.campaigns, op)}</div></div>
-      <div class="grid">
+      <div class="grid grid--one">
         <div class="panel"><h2>监控清单</h2><p class="hint">基本面按最新年报计算；任何一盏灯变红，按规则停止加格。</p>${monitorHtml(d.monitor)}
           ${plan ? `<h2 style="margin-top:16px">如果今天开始</h2><p class="hint">现价 ${num(plan.price_now)}（${esc(plan.price_date)}），${rightPlan ? `右侧买入：等收盘站上 ${esc(gr.right_ma_days)} 日均线再买第 1 格，之后每涨` : "每跌"} ${esc(gr.step_pct)}% 加一格，最多 ${esc(gr.max_lots)} 格。左边红色是止损以下，右边绿色是估值回到中位数的空间。</p><div class="svg-wrap">${planRulerSVG(plan)}</div>
-          ${sz ? `<p>建议仓位：这只现在是「${esc(sz.status)}」，按规则最多占总资金 <b>${num(sz.total_pct, 1)}%</b>，每格约 <b>${num(sz.per_lot_pct, 2)}%</b>。最多同时拿 ${esc(sz.max_positions)} 只。改状态对 AI 说「把${esc(d.name)}改成研究中」或「确认可买」。</p>` : ""}` : ""}</div>
-        <div class="panel"><h2>AI 查的原因</h2>${cardHtml}</div>
-        ${trackPanel}
-        <div class="panel"><h2>每一步的判断</h2>${stepFlowHtml(d.steps)}</div>
+          ${sz ? `<p>建议仓位：这只现在是「${esc(sz.status)}」，最多占总资金 <b>${num(sz.total_pct, 1)}%</b>，每格约 <b>${num(sz.per_lot_pct, 2)}%</b>（怎么来的见上面「你的结论」）。</p>` : ""}` : ""}</div>
       </div>`;
     const draw = (m) => {
       clearCharts();
@@ -683,6 +713,7 @@
       if (rp.ok) replayChart(document.getElementById("c2"), d);
     };
     if (first) draw(first); else if (rp.ok) replayChart(document.getElementById("c2"), d);
+    if (focus) { const r = document.getElementById("research"); if (r) r.scrollIntoView(); }
     document.querySelectorAll("#mseg button").forEach((b) => b.addEventListener("click", () => {
       document.querySelectorAll("#mseg button").forEach((x) => x.classList.remove("on"));
       b.classList.add("on"); draw(b.dataset.m);
@@ -743,16 +774,7 @@
     return `<div class="svg-wrap" style="margin-top:8px">${pbr.length ? pbRangeSVG(pbr) : ""}</div>` +
       (missing.length ? `<div class="muted" style="font-size:12px">这次结果里没有：${missing.map(esc).join("、")}（跑 run 时加进股票池就能看到）</div>` : "");
   }
-  async function renderTracking() {
-    setNav("tracking");
-    let data = { topics: [], problems: [] };
-    try { data = await getJSON("/api/tracking"); } catch (e) { /* 空 */ }
-    const byName = {}, bySym = {};
-    (RUN.stocks || []).forEach((s) => { byName[s.symbol] = s.name; bySym[s.symbol] = s; });
-    // 接入 Hub 时假设写在 Hub，这里只留你以前写的跟踪，示例不再显示（规则见 avr/hub.py）
-    const hub = data.hub;
-    const topics = data.topics.filter((t) => !hub || !t.example).sort((a, b) => (a.example ? 1 : 0) - (b.example ? 1 : 0));
-    const cards = topics.map((t) => {
+  function topicCard(t, bySym) {
       const sup = t.evidence.filter((e) => e.direction === "support").length, ag = t.evidence.filter((e) => e.direction === "against").length;
       const tot = Math.max(1, t.evidence.length);
       return `<div class="topic"><div class="topic__head"><div><h3 class="topic__title">${esc(t.title)}</h3>
@@ -760,7 +782,7 @@
           <span class="tag ${t.status === "active" ? "tag--good" : "tag--muted"}">${esc({ active: "跟踪中", paused: "暂停", closed: "已结束" }[t.status])}</span>
           <span>AI 扫描：${esc({ daily: "每天", weekly: "每周", off: "不自动" }[t.scan])}${t.last_scanned ? "，上次 " + esc(t.last_scanned) : ""}</span>
           <span>tracking/${esc(t.id)}.md</span></div>
-          <div class="topic__meta">${t.symbols.map((s) => `<a class="chip" href="#/stock/${esc(encodeURIComponent(s))}">${esc(byName[s] || s)}</a>`).join("")}</div></div>
+          <div class="topic__meta">${t.symbols.map((s) => `<a class="chip" href="#/stock/${esc(encodeURIComponent(s))}">${esc((bySym[s] || {}).name || s)}</a>`).join("")}</div></div>
         <div style="min-width:200px"><div class="muted" style="font-size:12px;margin-bottom:4px">证据：支持 ${sup} · 反对 ${ag} · 中性 ${t.evidence.length - sup - ag}</div>
           <div style="display:flex;height:10px;gap:2px;border-radius:5px;overflow:hidden;background:var(--surface-3)"><div style="width:${sup / tot * 100}%;background:var(--good)"></div><div style="width:${ag / tot * 100}%;background:var(--critical)"></div></div></div></div>
         <div style="margin-top:10px">${t.hypotheses.map((h) => {
@@ -777,47 +799,56 @@
             <span>${u ? `<a href="${esc(u)}" target="_blank" rel="noopener noreferrer">${esc(e.title)}</a>` : esc(e.title)}${e.note ? " — " + esc(e.note) : ""}</span></li>`;
         }).join("")}</ul>` : ""}
         ${t.body ? `<div class="topic__body">${esc(t.body)}</div>` : ""}</div>`;
-    }).join("");
-    const hubPanel = hub ? `<div class="panel"><h2>假设写在 Hub 里</h2>
-        <p>本看板已接入 AI Workspace Hub（<code>${esc(hub.root)}</code>）。假设、证据和研究都写在 Hub 工作区：假设在 <code>hypothesis/</code>，确定性写在每条假设文件顶部。在 Hub 看板点开一只股票，能看到挂在它下面的假设、确定性和研究。</p>
-        <p>对 AI 说：「给上汽集团建一条假设，按 Hub 的假设模板写，linked_entities 写 600104.SH。」</p>
-        <p><a href="${esc(hub.url)}" target="_blank" rel="noopener noreferrer">打开 Hub 看板 ↗</a>（要先在 Hub 的 hub-ui 文件夹运行 <code>npm start</code>）</p>
-        ${topics.length ? `<p class="hint">下面是接入 Hub 前在 tracking/ 里写的跟踪，不会自动搬过去；要搬就让 AI 按 Hub 的假设模板重写。</p>` : ""}</div>` : "";
-    app.innerHTML = header("跟踪", hub ? "接入 Hub 后，假设和证据写在 Hub 工作区" : "原因卡是 AI 的初步扫描；跟踪是你自己的持续研究：写下假设，记下证据，定期复查") + hubPanel +
-      (hub ? "" : `<details class="panel"><summary style="cursor:pointer;font-weight:650">怎么用：写假设 → AI 找证据 → 你来判断（点开看对 AI 怎么说）</summary>
-        <p>一份跟踪对应一只股票或一个主题。每条假设写清三件事：<b>假设是什么</b>、<b>怎么验证</b>、<b>什么情况说明想错了</b>。之后找到的公告、财报、新闻记成证据，标明支持还是反对。直接跟你的 AI 说：</p>
-        <table><tbody>
-          <tr><td>开一个跟踪</td><td>「帮我给美的开一个跟踪，先提三条值得验证的假设，每条写清怎么验证、什么情况说明想错了。」</td></tr>
-          <tr><td>跟踪一个主题</td><td>「开一个主题跟踪：高股息央企能不能继续提高分红，关联神华、中海油、长江电力。」</td></tr>
-          <tr><td>找证据</td><td>「按美的这份跟踪的假设，找最近三个月的证据记进去。」</td></tr>
-          <tr><td>每天自动扫描</td><td>「把美的的跟踪改成每天扫描，再帮我设一个每天收盘后运行的定时任务：先跑 track，再按 tracking/_scan.md 去查。」</td></tr>
-        </tbody></table>
-        <p class="hint" style="margin-top:8px">假设是否成立由你决定：AI 只记证据，碰到「想错了」的情况会单独提醒你，不会自己改结论。文件在 tracking/ 文件夹，改完刷新这一页就能看到。</p></details>`) +
-      `${data.problems.length ? `<div class="panel"><h2>格式有问题的跟踪</h2><ul>${data.problems.map((p) => `<li>${esc(p)}</li>`).join("")}</ul></div>` : ""}
-      ${cards || (hub ? "" : '<div class="panel"><div class="empty">还没有跟踪。</div></div>')}
-      ${cards ? `<div class="legend-items" style="font-size:12px;color:var(--text-secondary)"><span class="legend-item"><i class="dot" style="background:var(--good)"></i>支持（▲）</span><span class="legend-item"><i class="dot" style="background:var(--critical)"></i>反对（▼）</span><span class="legend-item"><i class="dot" style="background:var(--muted)"></i>中性</span></div>` : ""}`;
   }
 
-  // ---------- 原因卡 ----------
-  async function renderReasons() {
-    setNav("reasons");
+  // ---------- 研究（细筛进度） ----------
+  // 原因卡、跟踪、状态是细筛的三步；这一页按状态列出所有股票，主题跟踪放下面
+  async function renderResearch() {
+    setNav("research");
+    let data = { topics: [], problems: [] };
+    try { data = await getJSON("/api/tracking"); } catch (e) { /* 空 */ }
+    const hub = data.hub;
+    const topics = data.topics.filter((t) => !hub || !t.example);
+    const bySym = {};
+    (RUN.stocks || []).forEach((s) => { bySym[s.symbol] = s; });
     const fin = finalistRows();
-    const probs = (RUN.card_problems || []).map((p) => `<li>${esc(p)}</li>`).join("");
-    const cnt = { temporary: 0, unclear: 0, structural: 0, none: 0 };
-    fin.forEach((s) => { cnt[s.reason ? s.reason.verdict : "none"]++; });
-    const tot = Math.max(1, fin.length);
-    const seg = (k, color, label) => cnt[k] ? `<div style="width:${cnt[k] / tot * 100}%;background:var(${color})" data-tip="${esc(esc(label) + "：" + cnt[k] + " 只")}"></div>` : "";
-    const cards = fin.map((s) => `<div class="stock-card" data-href="#/stock/${esc(encodeURIComponent(s.symbol))}"><div class="stock-card__top"><div>
-      <div class="stock-card__title">${esc(s.name)}</div><div class="stock-card__meta">${esc(s.symbol)} · ${s.reason ? "写于 " + esc(s.reason.updated) : "还没查"}</div></div>${verdictTag(s.reason)}</div></div>`).join("");
-    app.innerHTML = header("原因卡", "AI 上网查清「为什么便宜」，判断是暂时性还是结构性") +
-      `<div class="panel"><h2>通过筛选的 ${fin.length} 只，原因查到哪了</h2>
-        <div style="display:flex;height:14px;gap:2px;border-radius:7px;overflow:hidden;margin:8px 0;background:var(--surface-3)">${seg("temporary", "--good", "暂时性")}${seg("unclear", "--warning", "看不清")}${seg("structural", "--critical", "结构性")}${seg("none", "--baseline", "未查")}</div>
-        <div class="legend-items" style="font-size:12px;color:var(--text-secondary);margin-bottom:12px"><span class="legend-item"><i class="dot" style="background:var(--good)"></i>暂时性 ${cnt.temporary}</span><span class="legend-item"><i class="dot" style="background:var(--warning)"></i>看不清 ${cnt.unclear}</span><span class="legend-item"><i class="dot" style="background:var(--critical)"></i>结构性 ${cnt.structural}</span><span class="legend-item"><i class="dot" style="background:var(--baseline)"></i>未查 ${cnt.none}</span></div>
-        <div class="stock-cards">${cards || '<div class="empty">没有</div>'}</div></div>
-      <div class="panel"><h2>怎么让 AI 查</h2><p>每次运行后，程序会把还没有原因卡的股票写进 <code>reasons/_queue.md</code>。对你的 AI 说：</p>
-      <pre class="code">帮我把还没有原因卡的股票逐只查清楚为什么便宜，写成原因卡，然后更新看板。</pre>
-      <p class="hint">每条依据都要写出处（标题、链接、发布日期），拿不准就判「看不清」。查完想继续研究某一只，到「跟踪」页开一份跟踪。</p></div>
-      ${probs ? `<div class="panel"><h2>格式有问题的卡</h2><ul>${probs}</ul></div>` : ""}`;
+    const cols = { "观察池": [], "研究中": [], "确认可买": [] };
+    fin.forEach((s) => { if (!s.decision || s.decision === "观察池") cols["观察池"].push(s); });
+    (RUN.stocks || []).forEach((s) => { if (s.decision === "研究中" || s.decision === "确认可买") cols[s.decision].push(s); });
+    const mini = (s) => {
+      const own = hub ? [] : topicsFor(topics, s.symbol).filter((t) => t.kind !== "theme");
+      const ev = [].concat.apply([], own.map((t) => t.evidence)), hy = own.reduce((n, t) => n + t.hypotheses.length, 0);
+      const sup = ev.filter((e) => e.direction === "support").length, ag = ev.filter((e) => e.direction === "against").length;
+      const tr = hub ? "" : own.length ? `${hy} 条假设 · 支持 ${sup} · 反对 ${ag}` : "没开跟踪";
+      return `<div class="board-card" data-href="#/stock/${esc(encodeURIComponent(s.symbol))}/research"><div class="board-card__top"><b>${esc(s.name)}</b>${verdictTag(s.reason)}</div>
+        <div class="board-card__meta">${esc(s.symbol)}${s.rank ? " · 打分第 " + s.rank : ""}${tr ? " · " + tr : ""}</div></div>`;
+    };
+    const colHint = { "观察池": "粗筛通过，默认在这里", "研究中": "你在研究的", "确认可买": "你研究完、拍板了" };
+    const board = `<div class="board">${Object.keys(cols).map((k) => `<div class="board__col"><div class="board__head">${decisionTag(k)} <b>${cols[k].length}</b> 只<span>${colHint[k]}</span></div>
+      <div class="board__list">${cols[k].length ? cols[k].map(mini).join("") : '<div class="empty">没有</div>'}</div></div>`).join("")}</div>`;
+    const step2 = hub ? `假设和证据写在 Hub 工作区：「给上汽集团建一条假设，按 Hub 的假设模板写，linked_entities 写 600104.SH。」` :
+      `「帮我给美的开一个跟踪，先提三条值得验证的假设，每条写清怎么验证、什么情况说明想错了。」之后「按美的的假设，找最近三个月的证据记进去」。想每天自动找：「把美的的跟踪改成每天扫描，再帮我设一个每天收盘后运行的定时任务」。`;
+    const howto = `<div class="panel"><h2>怎么做细筛</h2>
+      <p>估值、现金流这些能写成门槛的，粗筛已经做完。剩下「便宜是暂时的还是长期的」「壁垒在变强还是变弱」没法写成门槛，要研究。分三步，每步对你的 AI 说一句：</p>
+      <table class="howto"><tbody>
+        <tr><td><b>1. 查原因</b></td><td>「把还没有原因卡的股票逐只查清楚为什么便宜，写成原因卡。」AI 上网查公告、财报、新闻，判断是暂时性、结构性还是看不清，每条依据带出处。${RUN.reason_queue ? `现在有 <b>${RUN.reason_queue}</b> 只还没查或已过期。` : ""}</td></tr>
+        <tr><td><b>2. 开跟踪</b></td><td>原因卡是暂时性或看不清、你想继续研究的，才开跟踪；判为结构性的一般不用开。${step2}</td></tr>
+        <tr><td><b>3. 定状态</b></td><td>「把美的改成研究中」或「改成确认可买」。状态决定仓位档位，只有你说了 AI 才改。</td></tr>
+      </tbody></table>
+      <p class="hint">假设成不成立由你决定：AI 只记证据，碰到「什么情况说明想错了」会单独提醒你，不会自己改结论。点下面任一只股票，进个股页的「细筛」区看这三步。</p></div>`;
+    const themes = topics.filter((t) => t.kind === "theme");
+    const orphan = topics.filter((t) => t.kind !== "theme" && !t.symbols.some((x) => bySym[x]));
+    const tcards = themes.concat(orphan).map((t) => topicCard(t, bySym)).join("");
+    const probs = [].concat(data.problems || [], RUN.card_problems || []);
+    const hubPanel = hub ? `<div class="panel"><h2>假设写在 Hub 里</h2>
+        <p>本看板已接入 AI Workspace Hub（<code>${esc(hub.root)}</code>）。假设写在 Hub 工作区的 <code>hypothesis/</code>，确定性写在每条假设文件顶部。在 Hub 看板点开一只股票，能看到挂在它下面的假设、确定性和研究。</p>
+        <p><a href="${esc(hub.url)}" target="_blank" rel="noopener noreferrer">打开 Hub 看板 ↗</a>（要先在 Hub 的 hub-ui 文件夹运行 <code>npm start</code>）</p>
+        ${topics.length ? `<p class="hint">下面是接入 Hub 前在 tracking/ 里写的跟踪，不会自动搬过去；要搬就让 AI 按 Hub 的假设模板重写。</p>` : ""}</div>` : "";
+    app.innerHTML = header("研究", "细筛：AI 查原因 → 你写假设、AI 找证据 → 你定状态") + howto +
+      `<div class="panel"><h2>每只股票研究到哪了</h2><p class="hint">标签是原因卡的判断。点卡片进个股页的细筛区。</p>${board}</div>` + hubPanel +
+      (tcards ? `<div class="panel"><h2>主题跟踪</h2><p class="hint">一个主题关联几只股票，放不进单只股票的页面，所以列在这里。${orphan.length ? "没有出现在这次结果里的个股跟踪也放在这里。" : ""}</p></div>${tcards}
+        <div class="legend-items" style="font-size:12px;color:var(--text-secondary)"><span class="legend-item"><i class="dot" style="background:var(--good)"></i>支持（▲）</span><span class="legend-item"><i class="dot" style="background:var(--critical)"></i>反对（▼）</span><span class="legend-item"><i class="dot" style="background:var(--muted)"></i>中性</span></div>` : "") +
+      (probs.length ? `<div class="panel"><h2>格式有问题的文件</h2><ul>${probs.map((p) => `<li>${esc(p)}</li>`).join("")}</ul></div>` : "");
   }
 
   // 细筛状态（config/decisions.yaml）：观察池 / 研究中 / 确认可买
@@ -989,7 +1020,7 @@
         weightBarHtml(rk), "排序更看重现金流，三项改成 30%、50%、20%") +
       ruleBlock("细", "细筛：你拍板", `<p>动态壁垒在加强还是减弱、空间在变大还是变小，这些没有客观门槛。AI 查原因、写原因卡，帮你研究；<b>结论由你定</b>。</p>
         <ul><li><b>观察池</b>：粗筛通过就是，不用写。</li><li><b>研究中</b>：你开始研究了。</li><li><b>确认可买</b>：你研究完、拍板了。</li></ul>
-        <p>状态写在 <code>config/decisions.yaml</code>，决定下面「仓位」给多少。AI 不替你改，你说了才改。</p>`,
+        <p>状态写在 <code>config/decisions.yaml</code>，决定下面「仓位」给多少。AI 不替你改，你说了才改。每只研究到哪了，看「研究」页。</p>`,
         `<div class="kw-list kw-list--big"><span class="kw">观察池</span><span class="flow-arrow">→</span><span class="kw">研究中 ${dec["研究中"]} 只</span><span class="flow-arrow">→</span><span class="kw">确认可买 ${dec["确认可买"]} 只</span></div>`,
         "把上汽集团改成确认可买") +
       partHead("2/5", "买入", "什么价格算低、什么时机买。") +
@@ -1044,7 +1075,7 @@
       <li><b>估值信号</b>：当前 PB 或 PE 在自身过去 10 年里的分位够低。周期股只看 PB，因为盈利在谷底时 PE 反而高。</li>
       <li><b>行业适用</b>：排除金融（银行、保险、券商、交易所等）和地产，它们的现金流和负债结构跟普通公司不同，第 3 步的规则不适用。</li>
       <li><b>现金流</b>：经营现金流、自由现金流连续为正，利润有现金支撑，负债不重。用来挡住「便宜是因为真的不行了」的价值陷阱。</li>
-      <li><b>AI 查原因</b>：由你自己的 AI 上网查，判断便宜的原因是暂时性还是结构性，写成带出处的原因卡。之后想持续研究，用「跟踪」页记假设和证据。</li>
+      <li><b>AI 查原因</b>：由你自己的 AI 上网查，判断便宜的原因是暂时性还是结构性，写成带出处的原因卡。之后想持续研究，开一份跟踪记假设和证据，最后由你定状态（研究中、确认可买）。三步都在「研究」页和个股页的「细筛」区。</li>
       <li><b>网格回放和监控</b>：按规则回放过去几年：信号出现买第一格，每跌一段加一格，估值回到中位数卖出，基本面变坏停止加格。</li></ol>
       <h2>图里的 ROIC 怎么算</h2><p>ROIC（投入资本回报率）=（税前利润 + 利息支出）×（1 − 有效税率）÷（股东权益合计 + 有息负债），用最新一份已经公布的年报。有效税率 = 所得税 ÷ 税前利润，限制在 0~50%。银行、保险、券商不算。第 4 步「赚钱能力稳定」看最近几年的 ROIC；四象限图用最新一年的 ROIC。ROIC 不参与打分。</p>
       <h2>回放怎么避免「事后诸葛亮」</h2><p>每一天只用当天以前的估值历史算分位，只用当天已经公布的年报判断现金流，信号在收盘后才知道、下一个交易日开盘才成交。</p>
@@ -1068,11 +1099,13 @@
       return;
     }
     window.scrollTo(0, 0);
-    if (h.startsWith("#/stock/")) return renderStock(decodeURIComponent(h.slice(8)));
+    if (h.startsWith("#/stock/")) {
+      const rest = h.slice(8), focus = rest.endsWith("/research");
+      return renderStock(decodeURIComponent(focus ? rest.slice(0, -9) : rest), focus);
+    }
     if (h === "#/map") return renderMap();
     if (h === "#/all") return renderAll();
-    if (h === "#/tracking") return renderTracking();
-    if (h === "#/reasons") return renderReasons();
+    if (h === "#/research" || h === "#/tracking" || h === "#/reasons") return renderResearch();
     if (h === "#/rules") return renderRules();
     if (h === "#/about") return renderAbout();
     return renderHome();

@@ -126,7 +126,7 @@
 - **找证据**：按每条假设的 `verify` 上网查。找到的记进 `evidence`：日期、对应假设、`direction`（support / against / neutral）、标题、真实可打开的链接、一句话说明，`by: ai`。没有出处的不写；不编造数字、日期、链接。
 - **不替用户下结论**：不要自己改假设的 `status`。证据碰到 `wrong_if` 时，在回复里单独告诉用户，由用户决定改不改。
 - **每天自动扫描**：用户想要时，把 `scan` 改成 `daily` 或 `weekly`，再帮用户设一个定时任务（Mac/Linux 用 cron 或你所在工具的定时功能，Windows 用「任务计划程序」）：先跑 `python -m avr track`，再让 AI 按 `tracking/_scan.md` 去查，查完把 `last_scanned` 改成当天。设之前告诉用户这会定期消耗 AI 用量。
-- 写完跑 `python -m avr check`。看板的「跟踪」页每次打开现读文件，不用重跑 `run`。
+- 写完跑 `python -m avr check`。看板的个股页（细筛区）和「研究」页每次打开现读文件，不用重跑 `run`。
 
 ## 目录
 
