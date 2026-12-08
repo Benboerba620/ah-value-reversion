@@ -19,9 +19,12 @@
 
 <p>⭐ <b>觉得「把策略画出来、用人话改规则」这个思路有用？欢迎顺手在右上角点个 Star</b><br/><sub>方便以后随时找回来，也能让更多不写代码的研究员和投资人看到它</sub></p>
 
-![新手指引：对 AI 说一句话 → 看板自动打开 → 每只股票走到哪一步 → 个股详情 → 研究页 → 跟 AI 说怎么改规则](docs/demo.gif)
+<a id="demo"></a>
+<a href="#demo">
+  <img src="docs/demo.gif" width="860" alt="动态演示：一句话安装 → 350 只股票筛选漏斗 → 四象限估值地图 → 个股体检与 5 年网格回放 → 说人话改规则" />
+</a>
 
-<sub>第 1 帧为交互示意，其余 5 帧均为看板真实截图 · 由 <a href="docs/gen_demo_gif.py">docs/gen_demo_gif.py</a> 自动生成</sub>
+<sub>第 1 幕为终端交互示意，其余 4 幕均为本地看板真实截图 · 由 <a href="docs/gen_demo_gif.py">docs/gen_demo_gif.py</a> 自动生成</sub>
 
 </div>
 
