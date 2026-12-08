@@ -127,7 +127,9 @@ def make_handler(cfg: Config, demo: bool):
             path = unquote(urlparse(self.path).path)
             data_dir, mode = current()
             if path == "/api/version":  # 再次打开看板时用来认出「这个端口上已经是我」
-                self._json(200, {"app": "visual-stock", "version": __version__, "root": str(cfg.root)})
+                srv = cfg.settings["server"]  # 默认地址给「新手手册」页：临时换了端口也告诉用户平时该用哪个
+                self._json(200, {"app": "visual-stock", "version": __version__, "root": str(cfg.root),
+                                 "default_url": f"http://{srv['host']}:{srv['port']}/"})
                 return
             if path == "/api/refresh":
                 ok = can_refresh()

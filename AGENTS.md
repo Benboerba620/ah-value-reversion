@@ -12,7 +12,7 @@
   - `snapshot` 装入项目自带的数据快照（`snapshot/data-snapshot.zip`，完整股票池的真实结果）；`--force` 覆盖现有结果
   - `demo` 没网时用虚构数据生成演示结果
   - `track` 列出今天该扫描的跟踪，写进 `tracking/_scan.md`
-  - `serve` 打开看板（`--demo` 看演示，`--open` 自动开浏览器）
+  - `serve` 打开看板（`--demo` 看演示，`--open` 自动开浏览器）。**一律用默认端口（`config/settings.yaml` 的 `server.port`），不要自己加 `--port` 另开一个**：用户的书签和新手手册写的都是默认地址，多开几个端口他会分不清哪个是最新的。默认端口被占时 `serve` 会自己判断：是同一个项目的看板就直接打开它；是别的看板，请用户关掉那个窗口（或你结束那个进程）再开；只有别的软件占着时才换端口
   - `check` 检查配置、原因卡、跟踪和细筛状态
   - `backtest` 全股票池回测：每一只都按规则回放，结果写进 `data/out/backtest.csv`
   - `probe <代码>` 看某只股票从各数据源取到了什么

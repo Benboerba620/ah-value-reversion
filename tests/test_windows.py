@@ -130,7 +130,8 @@ def test_second_dashboard_on_same_port_is_refused(running):
 def test_reopening_same_dashboard_just_points_to_it(running, capsys):
     cfg, port = running
     info = running_dashboard("127.0.0.1", port)
-    assert info == {"app": "visual-stock", "version": __version__, "root": str(cfg.root)}
+    assert info == {"app": "visual-stock", "version": __version__, "root": str(cfg.root),
+                    "default_url": f"http://127.0.0.1:{cfg.settings['server']['port']}/"}
     assert _port_busy(cfg, "127.0.0.1", port, OSError("busy"), open_browser=False) == 0
     assert "看板已经在运行" in capsys.readouterr().out
 

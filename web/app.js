@@ -123,6 +123,12 @@
   function helpHidden() { try { return localStorage.getItem("avr.hideHelp") === "1"; } catch (e) { return false; } }
   function applyHelp() { document.body.classList.toggle("hide-help", helpHidden()); }
   document.addEventListener("click", (ev) => {
+    const c = ev.target.closest("[data-copy]");
+    if (c) {
+      const done = () => { c.textContent = "已复制"; setTimeout(() => { c.textContent = "复制"; }, 1500); };
+      if (navigator.clipboard) navigator.clipboard.writeText(c.getAttribute("data-copy")).then(done, () => { c.textContent = "请手动复制"; }); else c.textContent = "请手动复制";
+      return;
+    }
     const b = ev.target.closest("[data-act]");
     if (!b) return;
     const act = b.dataset.act;
@@ -1186,8 +1192,8 @@
     });
     return out;
   }
-  function sayAI(text) {
-    return `<div class="say-ai"><span class="say-ai__k">想改就对 AI 说</span><span class="say-ai__t">「${esc(text)}」</span><button class="say-ai__copy" data-copy="${esc(text)}">复制</button></div>`;
+  function sayAI(text, label) {
+    return `<div class="say-ai"><span class="say-ai__k">${esc(label || "想改就对 AI 说")}</span><span class="say-ai__t">「${esc(text)}」</span><button class="say-ai__copy" data-copy="${esc(text)}">复制</button></div>`;
   }
   function ruleBlock(no, title, plain, visual, ask, count) {
     return `<section class="panel rule-block"><div class="rule-block__head"><span class="rule-no">${esc(no)}</span><h2>${esc(title)}</h2>${count || ""}</div>
@@ -1317,7 +1323,7 @@
         <li>净负债 ≤ <b>${cf.net_debt_to_ocf_max}</b> 倍的年经营现金流。</li></ol>`,
         yearBoxes(cf.years, cf.ocf_positive_min_years, "经营现金流") + yearBoxes(cf.years, cf.fcf_positive_min_years, "自由现金流") + ratioBarSVG(cf.fcf_to_profit_min) + debtBlocksHtml(cf.net_debt_to_ocf_max),
         `自由现金流只要求 ${Math.max(1, cf.fcf_positive_min_years - 1)} 年为正`, cnt("cashflow")) +
-      (pipe.includes("quality") ? ruleBlock("4", "赚钱能力稳定", `<p>看最近 <b>${q.years}</b> 个财年的 ROIC（投入资本回报率，怎么算见「说明」页）。</p>
+      (pipe.includes("quality") ? ruleBlock("4", "赚钱能力稳定", `<p>看最近 <b>${q.years}</b> 个财年的 ROIC（投入资本回报率，怎么算见<a href="${REPO}docs/advanced.md" target="_blank" rel="noopener noreferrer">原理和细节</a>）。</p>
         <p>其中至少 <b>${q.min_good_years}</b> 年 ROIC ≥ <b>${q.roic_min}%</b> 才算过，用来挡掉偶尔赚一年钱的公司。</p>`,
         yearBoxes(q.years, q.min_good_years, `ROIC ≥ ${q.roic_min}%`), `ROIC 门槛从 ${q.roic_min}% 改成 ${q.roic_min + 2}%`, cnt("quality")) : "") +
       ruleBlock("排", "打分排序", `<p>过了粗筛的股票按下面三项打分，满分 100。分数最高的 <b>${rk.top_n}</b> 只标「建议深入研究」。</p>
@@ -1366,34 +1372,74 @@
         <div class="panel"><h2>数据不全时</h2><p>${R0.on_missing === "pass" ? "当作<b>过了</b>，宽松一些。不过回放要求现金流明确过关才买，这类股票在回放里不会买入。" : "当作<b>没过</b>，宁可漏掉也不放进来。全部股票页里这类股票标「数据不足」。"}</p>${sayAI(R0.on_missing === "pass" ? "数据不全的股票当作没过" : "数据不全的股票先放过，我自己看")}</div>
         <div class="panel"><h2>估值地图的分界线</h2><p>只影响画图，不影响筛选。ROIC 高于 <b>${ch.quadrant_roic}%</b> 算回报高；PE 分界线${isNum(ch.quadrant_pe) ? `是 <b>${ch.quadrant_pe}</b>` : "用股票池的中位数"}，PB 分界线${isNum(ch.quadrant_pb) ? `是 <b>${ch.quadrant_pb}</b>` : "用股票池的中位数"}。</p>${sayAI("四象限的 ROIC 分界线改成 15%")}</div></div>
       <details class="panel raw-rules"><summary>看原始规则文件（给 AI 和想自己改的人）</summary><p class="hint help">文件在 config/rules.yaml。每一项上方都有中文注释。</p><pre class="code">${esc(r.text || JSON.stringify(used, null, 2))}</pre></details>`;
-    app.querySelectorAll("[data-copy]").forEach((b) => b.addEventListener("click", () => {
-      const t = b.getAttribute("data-copy");
-      const done = () => { b.textContent = "已复制"; setTimeout(() => { b.textContent = "复制"; }, 1500); };
-      if (navigator.clipboard) navigator.clipboard.writeText(t).then(done, () => { b.textContent = "请手动复制"; }); else b.textContent = "请手动复制";
-    }));
   }
 
-  function renderAbout() {
+  const REPO = "https://github.com/Benboerba620/visual-stock/blob/main/";
+  async function renderAbout() {
     setNav("about");
-    const cost = (RUN.rules.grid || {}).cost_pct;
-    app.innerHTML = header("说明", "") + `<div class="panel"><h2>这个看板做什么</h2>
+    let ver = null;
+    try { ver = await getJSON("/api/version"); } catch (e) { /* 旧看板没有这个接口，就用当前地址 */ }
+    const here = location.origin + "/", home = (ver && ver.default_url) || here;
+    const cost = (RUN.rules.grid || {}).cost_pct, demo = RUN.serving_mode === "demo";
+    const first = (finalistRows()[0] || (RUN.stocks || [])[0]);
+    const stockLink = first ? `<a href="#/stock/${esc(encodeURIComponent(first.symbol))}">${esc(first.name)}</a>` : "任意一只股票";
+    const canRefresh = REF && REF.available;
+    const step = (no, title, body) => `<li><b>${no}. ${title}</b><br>${body}</li>`;
+    const page = (href, name, what) => `<tr><td><a href="${href}">${name}</a></td><td>${what}</td></tr>`;
+    app.innerHTML = header("新手手册", "第一次用，按顺序看下面四步就够了") + `
+      <div class="panel alert"><h2>先加个书签</h2>
+      <p>看板的地址固定是 <a href="${esc(home)}"><b>${esc(home)}</b></a>。现在按 <b>Ctrl + D</b>（Windows）或 <b>⌘ + D</b>（Mac）加书签，以后点书签就能打开。</p>
+      ${home !== here ? `<p class="muted">你现在开的是 <code>${esc(here)}</code>，这是临时换的端口。平时用上面那个地址。</p>` : ""}
+      <p>书签打不开，说明看板没在运行：Mac 双击项目文件夹里的 <code>avr.command</code>，Windows 双击 <code>avr.bat</code>，或者对你的 AI 说「打开看板」。双击弹出的黑色窗口别关，关了看板就停了。</p></div>
+
+      <div class="panel"><h2>第一次用：四步</h2><ol class="manual-steps">
+      ${step(1, "看筛出了哪些股票", `打开 <a href="#/">总览</a>。上面是筛选漏斗，下面是通过筛选的股票卡片，按打分排好了。`)}
+      ${step(2, "点开一只看细节", `比如 ${stockLink}。个股页分三块：估值在历史什么位置、AI 查的「为什么便宜」、按规则过去几年怎么买卖。`)}
+      ${step(3, "研究，定状态", `到 <a href="#/research">研究</a> 页看每只股票研究到哪了。研究完对 AI 说「把某某改成研究中」或「改成确认可买」，建议仓位跟着变。`)}
+      ${step(4, "看规则，想改就说", `<a href="#/rules">规则</a> 页列出每一步的门槛。每条下面都有一句可以复制给 AI 的话，改完看板自动更新。`)}
+      </ol></div>
+
+      <div class="grid"><div class="panel"><h2>每个页面是干什么的</h2><table class="manual-table">
+      ${page("#/", "总览", "筛选漏斗、通过的股票、最近有没有新证据")}
+      ${page("#/map", "估值地图", "所有股票的 PE 和 ROIC 画在一张图上，左上角是便宜且回报高的")}
+      ${page("#/all", "全部股票", "每只股票被哪一步筛掉、为什么")}
+      ${page("#/research", "研究", "细筛进度、你的跟踪假设和证据")}
+      ${page("#/rules", "规则", "每一步的门槛，怎么改")}
+      </table></div>
+
+      <div class="panel"><h2>常用操作</h2>
+      <p><b>更新数据</b>：${canRefresh ? `点这里 <button class="chip chip--btn" data-act="refresh">刷新数据</button>，约 5 分钟，跑的时候可以接着看。不用 AI。` : demo ? "现在是演示数据，不能在看板上刷新。用真实数据要对 AI 说「用真实数据跑一遍」。" : "对 AI 说「用最新数据重跑一遍」。"}</p>
+      <p><b>下面这些复制给你的 AI 就行</b>：</p>
+      ${sayAI("帮我设成每个工作日收盘后自动更新", "每天自动更新")}
+      ${sayAI(`把${first ? first.name : "美的"}改成研究中`, "定状态")}
+      ${sayAI(`帮我给${first ? first.name : "美的"}开一个跟踪，先提三条值得验证的假设`, "开跟踪")}
+      ${sayAI("跑一遍回测", "全股票池回测")}</div></div>
+
+      <div class="panel"><h2>出问题怎么办</h2><table class="manual-table">
+      <tr><td>书签打不开</td><td>看板没在运行。按上面「先加个书签」里的办法重新打开。</td></tr>
+      <tr><td>点「刷新数据」失败</td><td>看板会自动再试一次。还不行，页面上会出一句话，复制给 AI，它会找原因并修好。</td></tr>
+      <tr><td>打开时说端口被占用</td><td>如果占着的是同一个项目的看板，程序会直接打开它，不用管。如果是别的看板，关掉它的黑色窗口再打开。只有别的软件占着 ${esc(home.split(":").pop().replace("/", ""))} 端口时，才需要换端口。</td></tr>
+      <tr><td>Windows 上报「不是 UTF-8」</td><td>报错里写了是哪个文件。用记事本打开它，「另存为」时编码选 UTF-8。</td></tr>
+      <tr><td>其他问题</td><td>把报错原文整段复制给你的 AI。</td></tr>
+      </table></div>
+
+      <div class="panel"><h2>这个看板做什么</h2>
       <p>把一套投资策略画出来。现在内置的案例是「价值回归」：在 A 股和港股里，找估值跌到自己历史低位、现金流还健康的公司，按规则模拟过去几年怎么买卖。分五部分：</p><ol>
       <li><b>选股</b>：先用门槛粗筛（估值够低、行业适用、现金流过关、赚钱能力稳定），再由你细筛：AI 查清「为什么便宜」，你研究后定状态。</li>
       <li><b>买入</b>：估值够低时买第一格，之后按规则加格。</li>
       <li><b>仓位</b>：按你定的状态（观察池、研究中、确认可买）给建议仓位。</li>
       <li><b>应对</b>：止损、估值回到中位数卖出、基本面变坏停止加格。</li>
       <li><b>风控</b>：组合层面的纪律，默认不设。</li></ol>
-      <p>每一步的门槛在「规则」页，都能跟你的 AI 说一句话改。</p>
-      <h2>怎么再打开这个页面</h2>
-      <p>建议现在加个书签：Windows 按 <b>Ctrl + D</b>，Mac 按 <b>⌘ + D</b>。地址是 <code>${esc(location.origin)}/</code>。</p>
-      <p>书签打不开，是看板没在运行：Mac 双击项目文件夹里的 <code>avr.command</code>，Windows 双击 <code>avr.bat</code>，或者对你的 AI 说「打开看板」。双击弹出的窗口看的时候别关，关了看板就停了。</p>
       <h2>数据</h2>
-      <p>默认用免费的 <a href="https://github.com/akfamily/akshare" target="_blank" rel="noopener noreferrer">AKShare</a>，不是实时的：行情是每天收盘价，估值历史大约每周一个点。想换成今天的数据，点右上角「刷新数据」，约 5 分钟；想每天自动更新，说「帮我设成每个工作日收盘后自动更新」。</p>
+      <p>默认用免费的 <a href="https://github.com/akfamily/akshare" target="_blank" rel="noopener noreferrer">AKShare</a>，不是实时的：行情是每天收盘价，估值历史大约每周一个点。</p>
       <h2>要知道的局限</h2><ul>
       <li>回放是一只一只股票按规则模拟过去，不是整个组合的回测。${isNum(cost) && cost > 0 ? `每笔买卖按 ${esc(cost)}% 扣了交易费用。` : ""}</li>
       <li>股票池是今天的成分股，中途被剔除的公司不在里面，回放结果会比真实情况好看。</li>
       <li>这是方法演示，不是投资建议。</li></ul>
-      <p class="hint">原理、数据来源、ROIC 怎么算等细节，见项目里的 <code>docs/advanced.md</code>。</p></div>`;
+      <h2>想看更多</h2><ul>
+      <li><a href="${REPO}README.md" target="_blank" rel="noopener noreferrer">项目介绍</a>：怎么安装、常见问题</li>
+      <li><a href="${REPO}docs/commands.md" target="_blank" rel="noopener noreferrer">命令参考</a>：不用 AI、自己敲命令时看</li>
+      <li><a href="${REPO}docs/advanced.md" target="_blank" rel="noopener noreferrer">原理和细节</a>：数据来源、ROIC 怎么算、怎么接别的数据</li></ul></div>`;
   }
 
 
