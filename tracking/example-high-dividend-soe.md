@@ -8,11 +8,13 @@ last_scanned: 2026-12-06
 example: true
 hypotheses:
   - id: H1
+    short: 派息率不降
     text: 这几家公司下一个年度的派息率不低于上一年
     verify: 各公司年度分红公告里的派息率
     wrong_if: 两家以上公司派息率下降
     status: open
   - id: H2
+    short: 现金流覆盖分红
     text: 自由现金流足够覆盖分红，不靠借钱分红
     verify: 年报里的经营现金流减资本开支，对比现金分红总额
     wrong_if: 某家公司连续两年自由现金流小于分红总额

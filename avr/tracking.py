@@ -14,6 +14,7 @@ scan: weekly                # daily / weekly / off：多久让 AI 扫描一次�
 last_scanned: 2026-12-06    # AI 上次扫描的日期（AI 扫描完更新）
 hypotheses:
   - id: H1
+    short: 海外自有品牌占比   # 可选：卡片上的短名，12 字以内
     text: 海外自有品牌收入占比继续提高
     verify: 年报、中报里海外自有品牌收入的占比
     wrong_if: 连续两个报告期占比下降
@@ -27,8 +28,10 @@ evidence:
     note: 一句话写这条证据说明了什么
     by: ai                  # ai 或 me
     source: search          # 可选：从哪个来源找到的（每天检查时写，比如 search 上网搜、wind、自己的研报库）
+next:                       # 可选：后续建议，最多 5 条，每条 50 字以内，看板上单独一张卡
+  - 等年报出来核对海外自有品牌占比
 ---
-正文
+正文：笔记，看板上默认收起
 """
 from __future__ import annotations
 
@@ -99,7 +102,10 @@ def parse_topic(text: str, filename: str = "") -> Tuple[Optional[Dict[str, Any]]
             errors.append(f"{filename}: 假设 {hid} 的 status 只能是 {sorted(H_STATUSES)}")
         if not str(h.get("text") or "").strip():
             errors.append(f"{filename}: 假设 {hid} 缺 text（假设内容）")
-        hyps.append({"id": hid, "text": str(h.get("text") or ""), "verify": str(h.get("verify") or ""),
+        short = str(h.get("short") or "").strip()
+        if len(short) > 12:
+            errors.append(f"{filename}: 假设 {hid} 的 short 要在 12 字以内")
+        hyps.append({"id": hid, "short": short, "text": str(h.get("text") or ""), "verify": str(h.get("verify") or ""),
                      "wrong_if": str(h.get("wrong_if") or ""), "status": hs, "status_text": H_STATUSES.get(hs, hs)})
 
     evidence = []
@@ -122,12 +128,23 @@ def parse_topic(text: str, filename: str = "") -> Tuple[Optional[Dict[str, Any]]
                          "title": str(e.get("title") or ""), "url": str(e.get("url") or ""),
                          "note": str(e.get("note") or ""), "by": str(e.get("by") or ""),
                          "source": str(e.get("source") or "")})
+    nxt = meta.get("next") or []
+    if isinstance(nxt, str):
+        nxt = [nxt]
+    if not isinstance(nxt, list):
+        errors.append(f"{filename}: next 要写成列表")
+        nxt = []
+    if len(nxt) > 5:
+        errors.append(f"{filename}: next 最多 5 条")
+    for i, n in enumerate(nxt):
+        if len(str(n)) > 50:
+            errors.append(f"{filename}: next[{i}] 要在 50 字以内")
     if errors:
         return None, errors
     evidence.sort(key=lambda e: e["date"] or "")
     return {"id": Path(filename).stem, "title": title, "kind": kind, "symbols": symbols, "status": status,
             "scan": scan, "last_scanned": last_scanned.isoformat() if last_scanned else None,
-            "example": bool(meta.get("example")), "hypotheses": hyps, "evidence": evidence,
+            "example": bool(meta.get("example")), "hypotheses": hyps, "evidence": evidence, "next": [str(n).strip() for n in nxt if str(n).strip()],
             "body": m.group(2).strip()}, []
 
 

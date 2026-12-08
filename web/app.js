@@ -12,6 +12,20 @@
   function esc(s) {
     return String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   }
+  // 正文里的 **加粗**、「- 」列表、「1. 」编号：先转义，再换成标签
+  function md(text) {
+    const out = [];
+    let list = null;
+    String(text || "").split(/\n/).forEach((raw) => {
+      const line = raw.trim();
+      const li = line.match(/^(?:[-*]|\d+[.、])\s+(.*)$/);
+      const inline = (t) => esc(t).replace(/\*\*(.+?)\*\*/g, "<b>$1</b>");
+      if (li) { if (!list) { list = []; out.push(list); } list.push(inline(li[1])); return; }
+      list = null;
+      if (line) out.push(`<p>${inline(line)}</p>`);
+    });
+    return out.map((x) => Array.isArray(x) ? `<ul>${x.map((i) => `<li>${i}</li>`).join("")}</ul>` : x).join("");
+  }
   function isNum(v) { return v != null && !isNaN(v) && isFinite(v); }
   function num(v, d) { return isNum(v) ? Number(v).toFixed(d == null ? 2 : d) : "—"; }
   function signed(v) {
@@ -113,6 +127,12 @@
     if (!b) return;
     const act = b.dataset.act;
     if (act === "refresh") { b.disabled = true; startRefresh(); }
+    if (act === "hyp") {
+      const box = b.closest(".topic"), open = b.classList.contains("on");
+      box.querySelectorAll(".hcard").forEach((x) => x.classList.remove("on"));
+      box.querySelectorAll(".hdetail").forEach((x) => { x.hidden = true; });
+      if (!open) { b.classList.add("on"); const d = box.querySelector(`.hdetail[data-h="${b.dataset.h}"]`); if (d) d.hidden = false; }
+    }
     if (act === "help") {
       try { localStorage.setItem("avr.hideHelp", helpHidden() ? "0" : "1"); } catch (e) { /* 浏览器不让存，就只管这一次 */ }
       applyHelp();
@@ -121,16 +141,20 @@
     if (act === "copyfix") {
       (navigator.clipboard ? navigator.clipboard.writeText(FIX_ASK) : Promise.reject()).then(() => { b.textContent = "已复制"; }, () => { b.textContent = "请手动选中复制"; });
     }
+    if (act === "jump") {
+      const target = document.getElementById(b.dataset.target);
+      if (target) target.scrollIntoView({ behavior: "smooth", block: "start" });
+    }
   });
   applyHelp();
   function baseChart(el, height) {
     const chart = LC.createChart(el, {
       autoSize: true, height: height,
-      layout: { background: { color: "transparent" }, textColor: css("--text-secondary"), fontFamily: css("--font") },
+      layout: { background: { color: "transparent" }, textColor: css("--text-secondary"), fontSize: 11, fontFamily: css("--font-num") || css("--font") },
       grid: { vertLines: { color: css("--gridline") }, horzLines: { color: css("--gridline") } },
-      rightPriceScale: { borderColor: css("--border") },
+      rightPriceScale: { borderColor: css("--border"), scaleMargins: { top: 0.12, bottom: 0.12 } },
       // 五年约 1200 根 K 线，默认最小间距会让 fitContent 显示不全，早期的买卖点就看不到
-      timeScale: { borderColor: css("--border"), minBarSpacing: 0.05 },
+      timeScale: { borderColor: css("--border"), minBarSpacing: 0.05, rightOffset: 6, fixLeftEdge: true },
       localization: { locale: "zh-CN" },
     });
     charts.push(chart);
@@ -421,26 +445,32 @@
     topics.forEach((t) => { if (t.kind === "stock" && t.status === "active") t.symbols.forEach((x) => covered.add(x)); });
     return (RUN.stocks || []).filter((s) => watch.states.indexOf(liveStatus(s, tr)) >= 0 && !covered.has(s.symbol));
   }
+  // 总览左上角的提醒：每份在跟踪的要点一行，看最近有没有新证据、有没有反对
   function alertPanel(tr) {
     if (!tr || tr.hub) return "";
-    const topics = tr.topics.filter((t) => !t.example), watch = tr.watch || {};
-    const recent = recentEvidence(topics), noPts = watchNoPoints(watch, topics, tr);
-    if (!recent.length && !noPts.length && !watch.enabled) return "";
+    const watch = tr.watch || {}, active = tr.topics.filter((t) => t.status === "active");
+    const real = active.filter((t) => !t.example), list = real.length ? real : active;
+    const noPts = watchNoPoints(watch, real, tr);
+    const cut = new Date(Date.now() - RECENT_DAYS * 864e5).toISOString().slice(0, 10);
     const DIR = { against: ["tag--bad", "反对"], support: ["tag--good", "支持"], neutral: ["tag--muted", "中性"] };
-    const ag = recent.filter((r) => r.e.direction === "against").length;
-    const rows = recent.slice(0, 8).map(({ t, e, h }) => {
-      const u = safeUrl(e.url), sym = t.kind === "stock" && t.symbols[0];
-      const who = sym ? `<a href="#/stock/${esc(encodeURIComponent(sym))}/research">${esc(((RUN.stocks || []).find((s) => s.symbol === sym) || {}).name || sym)}</a>` : `<a href="#/research">${esc(t.title)}</a>`;
-      return `<li><span class="tag ${DIR[e.direction][0]}">${DIR[e.direction][1]}</span> <span class="muted">${esc(e.date)}</span> ${who}${h ? ` · ${esc(h.id)} ${esc(h.text)}` : ""}<br>
-        <span class="alert__ev">${u ? `<a href="${esc(u)}" target="_blank" rel="noopener noreferrer">${esc(e.title)}</a>` : esc(e.title)}${e.note ? " — " + esc(e.note) : ""}${e.source ? `（来源：${esc(e.source)}）` : ""}</span></li>`;
+    let bad = 0;
+    const rows = list.map((t) => {
+      const ev = t.evidence.filter((e) => e.date).sort((x, y) => (x.date < y.date ? 1 : -1));
+      const fresh = ev.filter((e) => e.date >= cut), ag = fresh.filter((e) => e.direction === "against").length;
+      const broken = t.hypotheses.filter((h) => h.status === "broken").length;
+      if (!t.example && (ag || broken)) bad++;
+      const sym = t.kind === "stock" && t.symbols[0];
+      const href = sym ? `#/stock/${esc(encodeURIComponent(sym))}/research` : "#/research";
+      const last = ev[0];
+      const change = fresh.length ? `近 ${RECENT_DAYS} 天新增 ${fresh.length} 条${ag ? `，<b class="neg">${ag} 条反对</b>` : ""}` : `近 ${RECENT_DAYS} 天没有新证据`;
+      return `<li><a href="${href}">${esc(t.title)}</a>${t.example && !/示例/.test(t.title) ? ' <span class="tag tag--muted">示例</span>' : ""}${broken ? ` <span class="tag tag--bad">${broken} 条假设被证伪</span>` : ""}
+        <span class="alert__meta">${change}${last ? ` · 最新一条 ${esc(last.date)} <span class="tag ${DIR[last.direction][0]}">${DIR[last.direction][1]}</span> ${esc(last.title)}` : ""}</span></li>`;
     }).join("");
-    const head = recent.length ? `最近 ${RECENT_DAYS} 天跟踪里新记了 ${recent.length} 条证据${ag ? `，其中 <b class="neg">${ag} 条反对</b>，先看这几条有没有碰到「什么情况说明想错了」` : ""}。` :
-      `最近 ${RECENT_DAYS} 天没有新证据。`;
-    const scan = watch.enabled ? `每天检查开着：查 ${esc(watch.states.join("、"))}，找资料顺序 ${esc(watch.sources.join(" → "))}。` : "";
-    return `<div class="panel alert${ag ? " alert--bad" : ""}"><h2>要点有没有变化</h2><p>${head} ${scan}</p>
-      ${rows ? `<ul class="alert__list">${rows}</ul>` : ""}
-      ${noPts.length ? `<p class="hint">要每天检查、但还没写要点的：${noPts.map((s) => `<a href="#/stock/${esc(encodeURIComponent(s.symbol))}/research">${esc(s.name)}</a>`).join("、")}。对你的 AI 说「帮我给${esc(noPts[0].name)}开一个跟踪，把细筛想好的要点写成假设」。</p>` : ""}
-      <p class="hint help">假设成不成立由你定，AI 只记证据。</p></div>`;
+    const body = rows ? `<ul class="alert__list">${rows}</ul>` :
+      `<p class="hint">还没有在跟踪的要点。对你的 AI 说「帮我给某只股票开一个跟踪，把细筛想好的要点写成假设」。</p>`;
+    return `<div class="panel alert${bad ? " alert--bad" : ""}"><h2>要点有没有变化</h2>${body}
+      ${!real.length && list.length ? `<p class="hint">现在显示的是示例跟踪；你开了自己的跟踪后，这里只显示你的。</p>` : ""}
+      ${noPts.length ? `<p class="hint">要每天检查、但还没写要点的：${noPts.map((s) => `<a href="#/stock/${esc(encodeURIComponent(s.symbol))}/research">${esc(s.name)}</a>`).join("、")}。</p>` : ""}</div>`;
   }
   async function renderHome() {
     setNav("home");
@@ -589,47 +619,93 @@
   }
   function gaugeSVG(v, label) {
     if (!v || !v.ok || !isNum(v.low)) return '<div class="empty">历史不够长，画不出区间</div>';
-    const W = 190, H = 300, T = 24, B = 20, x = 70, h = H - T - B, span = v.high - v.low || 1;
+    const W = 224, H = 312, T = 30, B = 22, x = 88, h = H - T - B, span = v.high - v.low || 1;
     const ys = (val) => T + (1 - (val - v.low) / span) * h;
-    const lab = (val, text, bold) => `<line x1="${x - 14}" x2="${x + 14}" y1="${ys(val)}" y2="${ys(val)}" stroke="var(--text-secondary)" stroke-width="${bold ? 2 : 1}"/>` +
-      `<text x="${x + 22}" y="${ys(val) + 4}" font-size="11" fill="var(--muted)">${esc(text)} ${num(val, 2)}</text>`;
-    let o = `<svg viewBox="0 0 ${W} ${H}"><text x="6" y="14" font-size="12" font-weight="600" fill="var(--text-secondary)">${esc(label)} 的 10 年区间</text>`;
+    // 右侧 5 个刻度（从上到下）：做一次最小间距推开，避免极端高估值历史把底部标签挤在一起
+    const ticks = [
+      { val: v.high, text: "最高", bold: false },
+      { val: v.p90, text: "90%", bold: false },
+      { val: v.median, text: "中位", bold: true },
+      { val: v.p10, text: "10%", bold: false },
+      { val: v.low, text: "最低", bold: false },
+    ].filter((t) => isNum(t.val)).map((t) => ({ ...t, y: ys(t.val), ly: ys(t.val) }));
+    const minGap = 17;
+    for (let i = 1; i < ticks.length; i++) {
+      if (ticks[i].ly - ticks[i - 1].ly < minGap) ticks[i].ly = ticks[i - 1].ly + minGap;
+    }
+    const maxY = H - 8;
+    if (ticks.length && ticks[ticks.length - 1].ly > maxY) {
+      ticks[ticks.length - 1].ly = maxY;
+      for (let i = ticks.length - 2; i >= 0; i--) {
+        if (ticks[i + 1].ly - ticks[i].ly < minGap) ticks[i].ly = ticks[i + 1].ly - minGap;
+      }
+    }
+    let o = `<svg viewBox="0 0 ${W} ${H}"><text x="6" y="15" font-size="12" font-weight="650" fill="var(--text-secondary)">${esc(label)} 的 10 年区间</text>`;
     o += `<line x1="${x}" x2="${x}" y1="${T}" y2="${T + h}" stroke="var(--surface-3)" stroke-width="10" stroke-linecap="round"/>`;
-    o += `<rect x="${x - 9}" y="${ys(v.p90)}" width="18" height="${Math.max(2, ys(v.p10) - ys(v.p90))}" rx="4" fill="var(--band-fill)" stroke="var(--band-edge)"/>`;
-    o += lab(v.high, "最高", false) + lab(v.p90, "90%", false) + lab(v.median, "中位", true) + lab(v.p10, "10%", false) + lab(v.low, "最低", false);
-    o += `<circle cx="${x}" cy="${ys(v.value)}" r="8" fill="var(--cat-1)" stroke="var(--surface-1)" stroke-width="2.5"/>` +
-      `<text x="${x - 14}" y="${ys(v.value) + 4}" text-anchor="end" font-size="12" font-weight="700" fill="var(--cat-1)">现在 ${num(v.value, 2)}</text>`;
+    if (isNum(v.p90) && isNum(v.p10)) {
+      o += `<rect x="${x - 9}" y="${ys(v.p90)}" width="18" height="${Math.max(2, ys(v.p10) - ys(v.p90))}" rx="4" fill="var(--band-fill)" stroke="var(--band-edge)"/>`;
+    }
+    ticks.forEach((t) => {
+      const moved = Math.abs(t.ly - t.y) > 2;
+      o += `<line x1="${x - 13}" x2="${x + 13}" y1="${t.y}" y2="${t.y}" stroke="var(--text-secondary)" stroke-width="${t.bold ? 2 : 1}"/>`;
+      if (moved) o += `<polyline points="${x + 13},${t.y} ${x + 18},${t.y} ${x + 23},${t.ly} ${x + 27},${t.ly}" fill="none" stroke="var(--border)" stroke-width="1"/>`;
+      o += `<text x="${x + (moved ? 30 : 20)}" y="${t.ly + 4}" font-size="11" font-weight="${t.bold ? 650 : 400}" fill="${t.bold ? "var(--text-primary)" : "var(--muted)"}">${esc(t.text)} ${num(t.val, 2)}</text>`;
+    });
+    const cy = ys(v.value);
+    const pillY = clamp(cy, T + 10, H - 14);
+    o += `<rect x="4" y="${pillY - 11}" width="${x - 18}" height="22" rx="6" fill="var(--cat-1)" fill-opacity="0.14" stroke="var(--cat-1)" stroke-opacity="0.45"/>` +
+      `<text x="${x - 20}" y="${pillY + 4}" text-anchor="end" font-size="11.5" font-weight="700" fill="var(--cat-1)">现 ${num(v.value, 2)}</text>` +
+      `<circle cx="${x}" cy="${cy}" r="7.5" fill="var(--cat-1)" stroke="var(--surface-1)" stroke-width="2.5"/>`;
     return o + "</svg>";
   }
   function roicBarsSVG(years, line) {
     if (!years || !years.length) return '<div class="empty">算不出 ROIC（银行、保险等，或年报缺少股东权益）</div>';
-    const ys0 = years.slice(-10), W = 520, H = 220, L = 40, R = 10, T = 16, B = 26, w = W - L - R, h = H - T - B;
+    const ys0 = years.slice(-10), W = 560, H = 224, L = 40, R = 64, T = 18, B = 26, w = W - L - R, h = H - T - B;
     const vals = ys0.map((y) => y.roic);
     const lo = Math.min(0, Math.floor(Math.min.apply(null, vals) / 5) * 5), hi = Math.max(line + 5, Math.ceil(Math.max.apply(null, vals) / 5) * 5);
-    const yv = (v) => T + (1 - (v - lo) / (hi - lo)) * h, bw = Math.min(36, w / ys0.length * 0.6);
+    const yv = (v) => T + (1 - (v - lo) / (hi - lo)) * h, bw = Math.min(34, w / ys0.length * 0.62);
     let o = `<svg viewBox="0 0 ${W} ${H}">`;
-    for (let t = lo; t <= hi; t += (hi - lo > 30 ? 10 : 5)) o += `<line x1="${L}" x2="${L + w}" y1="${yv(t)}" y2="${yv(t)}" stroke="var(--gridline)"/><text x="${L - 6}" y="${yv(t) + 4}" text-anchor="end" font-size="10.5" fill="var(--muted)">${t}%</text>`;
+    const step = hi - lo > 30 ? 10 : 5;
+    for (let t = lo; t <= hi; t += step) o += `<line x1="${L}" x2="${L + w}" y1="${yv(t)}" y2="${yv(t)}" stroke="var(--gridline)"/><text x="${L - 6}" y="${yv(t) + 4}" text-anchor="end" font-size="10.5" fill="var(--muted)">${t}%</text>`;
     o += `<line x1="${L}" x2="${L + w}" y1="${yv(0)}" y2="${yv(0)}" stroke="var(--baseline)"/>`;
     ys0.forEach((y, i) => {
       const cx = L + (i + 0.5) * w / ys0.length, top = yv(Math.max(0, y.roic)), bot = yv(Math.min(0, y.roic));
-      const t = tipHtml(`${y.fiscal_year} 财年`, [["ROIC", num(y.roic, 1) + "%"], ["税后经营利润", yi(y.nopat)], ["投入资本", yi(y.capital)]]);
-      o += `<g data-tip="${t}"><rect x="${cx - bw / 2}" y="${top}" width="${bw}" height="${Math.max(1.5, bot - top)}" rx="4" fill="var(--cat-3)"/>` +
-        `<text x="${cx}" y="${y.roic >= 0 ? top - 4 : bot + 12}" text-anchor="middle" font-size="10.5" fill="var(--text-secondary)">${num(y.roic, 1)}</text>` +
+      const ok = y.roic >= line;
+      const t = tipHtml(`${y.fiscal_year} 财年`, [["ROIC", num(y.roic, 1) + "%"], ["相对门槛", ok ? `达标（≥ ${line}%）` : `低于 ${line}%`], ["税后经营利润", yi(y.nopat)], ["投入资本", yi(y.capital)]]);
+      o += `<g data-tip="${t}"><rect x="${cx - bw / 2}" y="${top}" width="${bw}" height="${Math.max(1.5, bot - top)}" rx="4" fill="${ok ? "var(--cat-3)" : "var(--warning)"}" fill-opacity="${ok ? 0.92 : 0.72}"/>` +
+        `<text x="${cx}" y="${y.roic >= 0 ? top - 4 : bot + 12}" text-anchor="middle" font-size="10.5" font-weight="${ok ? 500 : 600}" fill="${ok ? "var(--text-secondary)" : "var(--warning)"}">${num(y.roic, 1)}</text>` +
         `<text x="${cx}" y="${H - 8}" text-anchor="middle" font-size="10.5" fill="var(--muted)">${y.fiscal_year}</text></g>`;
     });
-    o += `<line x1="${L}" x2="${L + w}" y1="${yv(line)}" y2="${yv(line)}" stroke="var(--good)" stroke-dasharray="5 4"/>` +
-      `<rect x="${L + 4}" y="${yv(line) - 9}" width="58" height="18" rx="4" fill="var(--surface-1)" stroke="var(--border)"/><text x="${L + 33}" y="${yv(line) + 4}" text-anchor="middle" font-size="10.5" fill="var(--good)">${line}% 门槛</text>`;
+    const ly = yv(line);
+    o += `<line x1="${L}" x2="${L + w}" y1="${ly}" y2="${ly}" stroke="var(--good)" stroke-dasharray="5 4" stroke-width="1.2"/>` +
+      `<rect x="${L + w + 4}" y="${ly - 10}" width="56" height="20" rx="5" fill="var(--good-soft)" stroke="var(--good)" stroke-opacity="0.45"/><text x="${L + w + 32}" y="${ly + 4}" text-anchor="middle" font-size="10.5" font-weight="600" fill="var(--good)">${line}% 门槛</text>`;
     return o + "</svg>";
+  }
+  function niceTicks(lo, hi, count) {
+    const span = hi - lo || 1;
+    const raw = span / Math.max(1, count);
+    const mag = Math.pow(10, Math.floor(Math.log10(raw)));
+    const norm = raw / mag;
+    const step = (norm <= 1 ? 1 : norm <= 2 ? 2 : norm <= 5 ? 5 : 10) * mag;
+    const start = Math.floor(lo / step) * step, end = Math.ceil(hi / step) * step;
+    const out = [];
+    for (let v = start; v <= end + step * 0.001; v += step) out.push(Math.abs(v) < step * 1e-6 ? 0 : v);
+    return { lo: start, hi: end, ticks: out };
   }
   function cashBarsSVG(years) {
     if (!years || !years.length) return '<div class="empty">没有年报数据</div>';
     const keys = [["ocf", "经营现金流", "--cat-1"], ["capex", "资本开支", "--cat-2"], ["fcf", "自由现金流", "--cat-3"], ["net_profit", "归母净利润", "--cat-5"]];
-    const W = 520, H = 230, L = 52, R = 10, T = 12, B = 26, w = W - L - R, h = H - T - B;
+    const W = 540, H = 224, L = 58, R = 12, T = 14, B = 26, w = W - L - R, h = H - T - B;
     const all = []; years.forEach((y) => keys.forEach(([k]) => { if (isNum(y[k])) all.push(y[k]); }));
-    const lo = Math.min(0, Math.min.apply(null, all)), hi = Math.max(0, Math.max.apply(null, all)) * 1.08 || 1;
-    const yv = (v) => T + (1 - (v - lo) / (hi - lo)) * h, gw = w / years.length, bw = Math.min(14, gw / 5.5);
+    const rawLo = Math.min(0, Math.min.apply(null, all)), rawHi = Math.max(0, Math.max.apply(null, all)) || 1;
+    const nt = niceTicks(rawLo, rawHi, 3);
+    const lo = nt.lo, hi = nt.hi;
+    const yv = (v) => T + (1 - (v - lo) / (hi - lo)) * h, gw = w / years.length, bw = Math.min(15, gw / 5.4);
     let o = `<svg viewBox="0 0 ${W} ${H}">`;
-    [lo, (lo + hi) / 2, hi].forEach((t) => { o += `<line x1="${L}" x2="${L + w}" y1="${yv(t)}" y2="${yv(t)}" stroke="var(--gridline)"/><text x="${L - 6}" y="${yv(t) + 4}" text-anchor="end" font-size="10.5" fill="var(--muted)">${esc(yi(t))}</text>`; });
+    nt.ticks.forEach((t) => {
+      const lab = t === 0 ? "0" : yi(t);
+      o += `<line x1="${L}" x2="${L + w}" y1="${yv(t)}" y2="${yv(t)}" stroke="var(--gridline)"/><text x="${L - 6}" y="${yv(t) + 4}" text-anchor="end" font-size="10.5" fill="var(--muted)">${esc(lab)}</text>`;
+    });
     o += `<line x1="${L}" x2="${L + w}" y1="${yv(0)}" y2="${yv(0)}" stroke="var(--baseline)"/>`;
     years.forEach((y, i) => {
       const x0 = L + i * gw + (gw - bw * 4 - 6) / 2;
@@ -649,22 +725,25 @@
     const rows = (camps || []).map((c) => ({ label: `${c.start} → ${c.end}`, v: c.return_on_invested, sub: `${c.lots} 格 · ${c.days} 天 · ${c.exit_reason}`, open: false }));
     if (op) rows.push({ label: `${op.start} → 至今`, v: op.return_on_invested, sub: `${op.lots} 格 · 持有中${op.halted ? "（已停止加格）" : ""}`, open: true });
     if (!rows.length) return '<div class="empty">回放期间没有买入</div>';
-    const W = 900, rowH = 30, L = 200, R = 80, T = 6, w = W - L - R, H = T + rows.length * rowH;
-    const m = Math.max(0.1, Math.max.apply(null, rows.map((r) => Math.abs(r.v || 0)))), mid = L + w / 2;
-    let o = `<svg viewBox="0 0 ${W} ${H}"><line x1="${mid}" x2="${mid}" y1="0" y2="${H}" stroke="var(--baseline)"/>`;
-    rows.forEach((r, i) => {
-      const y = T + i * rowH, len = Math.abs(r.v || 0) / m * (w / 2 - 4), x = (r.v || 0) >= 0 ? mid : mid - len;
-      const color = (r.v || 0) >= 0 ? "--critical" : "--good";
-      const t = tipHtml(r.label, [["这一轮收益（按实际投入）", signedText(r.v)], ["", r.sub]]);
-      o += `<g data-tip="${t}"><rect x="0" y="${y}" width="${W}" height="${rowH - 4}" fill="transparent"/>` +
-        `<text x="${L - 10}" y="${y + 17}" text-anchor="end" font-size="12" fill="var(--text-primary)">${esc(r.label)}</text>` +
-        `<rect x="${x}" y="${y + 5}" width="${Math.max(2, len)}" height="${rowH - 14}" rx="4" fill="var(${color})" fill-opacity="${r.open ? 0.45 : 0.85}" ${r.open ? 'stroke="var(' + color + ')" stroke-dasharray="3 2"' : ""}/>` +
-        `<text x="${(r.v || 0) >= 0 ? x + len + 6 : x - 6}" y="${y + 17}" text-anchor="${(r.v || 0) >= 0 ? "start" : "end"}" font-size="12" font-weight="650" fill="var(--text-primary)">${esc(signedText(r.v))}</text></g>`;
-    });
-    return o + "</svg>";
+    const minV = Math.min(0, ...rows.map((r) => r.v || 0));
+    const maxV = Math.max(0, ...rows.map((r) => r.v || 0));
+    const span = Math.max(0.1, maxV - minV);
+    const zeroPct = (-minV / span) * 100;
+    return `<div class="camp-list">${rows.map((r) => {
+      const val = r.v || 0;
+      const wPct = Math.max(1.5, Math.abs(val) / span * 100);
+      const leftPct = val >= 0 ? zeroPct : zeroPct - wPct;
+      const cls = (val >= 0 ? "camp-bar--up" : "camp-bar--down") + (r.open ? " camp-bar--open" : "");
+      const t = tipHtml(r.label, [["这一轮收益（按实际投入）", signedText(r.v)], ["详情", r.sub]]);
+      return `<div class="camp-row" data-tip="${t}">
+        <span class="camp-row__date">${esc(r.label)}</span>
+        <div class="camp-track"><span class="camp-zero" style="left:${zeroPct.toFixed(2)}%"></span><span class="camp-bar ${cls}" style="left:${leftPct.toFixed(2)}%;width:${wPct.toFixed(2)}%"></span></div>
+        <div class="camp-row__meta"><b class="${val >= 0 ? "up" : "down"}">${esc(signedText(r.v))}</b><span>${esc(r.sub)}</span></div>
+      </div>`;
+    }).join("")}</div>`;
   }
   function replayChart(el, d) {
-    const chart = baseChart(el, 360);
+    const chart = baseChart(el, 320);
     const up = css("--critical"), down = css("--good");
     const s = chart.addCandlestickSeries({ upColor: up, downColor: down, borderUpColor: up, borderDownColor: down, wickUpColor: up, wickDownColor: down });
     s.setData((d.price || []).map((r) => ({ time: r.date, open: r.open, high: r.high, low: r.low, close: r.close })));
@@ -676,14 +755,14 @@
     s.setMarkers(markers);
     const plan = d.plan;
     if (plan && !(rp.open_position)) {
-      plan.levels.forEach((p, i) => s.createPriceLine({ price: p, color: css("--cat-1"), lineWidth: 1, lineStyle: 2, axisLabelVisible: i === 0, title: i === 0 ? "计划首格" : "第" + (i + 1) + "格" }));
-      if (plan.stop_line_if_full) s.createPriceLine({ price: plan.stop_line_if_full, color: css("--critical"), lineWidth: 1, lineStyle: 1, title: "止损线（买满后）" });
+      plan.levels.forEach((p, i) => s.createPriceLine({ price: p, color: css("--cat-1"), lineWidth: 1, lineStyle: 2, axisLabelVisible: i === 0, title: i === 0 ? "首格" : "第" + (i + 1) + "格" }));
+      if (plan.stop_line_if_full) s.createPriceLine({ price: plan.stop_line_if_full, color: css("--critical"), lineWidth: 1, lineStyle: 1, title: "止损线" });
     } else if (rp.open_position) {
       const op = rp.open_position;
-      s.createPriceLine({ price: op.avg_cost, color: css("--cat-5"), lineWidth: 1, lineStyle: 2, title: "持仓均价" });
+      s.createPriceLine({ price: op.avg_cost, color: css("--cat-5"), lineWidth: 1, lineStyle: 2, title: "均价" });
       if (op.next_add_price) s.createPriceLine({ price: op.next_add_price, color: css("--cat-1"), lineWidth: 1, lineStyle: 2, title: "下一格" });
     }
-    if (plan && plan.target_price_at_median) s.createPriceLine({ price: plan.target_price_at_median, color: css("--cat-3"), lineWidth: 1, lineStyle: 2, title: "估值回中位数" });
+    if (plan && plan.target_price_at_median) s.createPriceLine({ price: plan.target_price_at_median, color: css("--cat-3"), lineWidth: 1, lineStyle: 2, title: "中位目标" });
     chart.timeScale().fitContent();
   }
   function planRulerSVG(plan) {
@@ -691,31 +770,47 @@
     if (plan.stop_line_if_full) vals.push(plan.stop_line_if_full);
     if (plan.target_price_at_median) vals.push(plan.target_price_at_median);
     const lo = Math.min.apply(null, vals) * 0.96, hi = Math.max.apply(null, vals) * 1.04;
-    const W = 520, H = 92, L = 14, R = 14, y = 48, xs = (v) => L + (v - lo) / (hi - lo) * (W - L - R);
-    let o = `<svg viewBox="0 0 ${W} ${H}"><line x1="${L}" x2="${W - R}" y1="${y}" y2="${y}" stroke="var(--surface-3)" stroke-width="8" stroke-linecap="round"/>`;
-    if (plan.stop_line_if_full) o += `<rect x="${L}" y="${y - 4}" width="${xs(plan.stop_line_if_full) - L}" height="8" rx="4" fill="var(--critical-soft)"/>`;
-    if (plan.target_price_at_median) o += `<rect x="${xs(plan.price_now)}" y="${y - 4}" width="${Math.max(0, xs(plan.target_price_at_median) - xs(plan.price_now))}" height="8" fill="var(--good-soft)"/>`;
-    (plan.levels || []).forEach((v, i) => {
-      o += `<g data-tip="${tipHtml(i === 0 ? "第 1 格（现价买入）" : `第 ${i + 1} 格`, [["价格", num(v)]])}"><line x1="${xs(v)}" x2="${xs(v)}" y1="${y - 10}" y2="${y + 10}" stroke="var(--cat-1)" stroke-width="2"/>` +
-        `<text x="${xs(v)}" y="${y + 24}" text-anchor="middle" font-size="10" fill="var(--cat-1)">${i + 1}</text></g>`;
-    });
-    const flag = (v, label, color, up) => `<line x1="${xs(v)}" x2="${xs(v)}" y1="${up ? y - 22 : y + 4}" y2="${up ? y - 4 : y + 22}" stroke="var(${color})" stroke-width="2"/>` +
-      `<text x="${xs(v)}" y="${up ? y - 27 : y + 36}" text-anchor="${xs(v) < 70 ? "start" : xs(v) > W - 70 ? "end" : "middle"}" font-size="11" font-weight="600" fill="var(${color})">${esc(label)} ${num(v)}</text>`;
-    if (plan.stop_line_if_full) o += flag(plan.stop_line_if_full, "止损", "--critical", true);
-    if (plan.target_price_at_median) o += flag(plan.target_price_at_median, "回中位数", "--good", true);
-    o += `<circle cx="${xs(plan.price_now)}" cy="${y}" r="7" fill="var(--text-primary)" stroke="var(--surface-1)" stroke-width="2"/>` +
-      `<text x="${xs(plan.price_now)}" y="${y - 14}" text-anchor="middle" font-size="11" font-weight="700" fill="var(--text-primary)">现价 ${num(plan.price_now)}</text>`;
-    return o + `<text x="${L}" y="${H - 2}" font-size="10" fill="var(--muted)">蓝色刻度 1~${(plan.levels || []).length} 是各格买入价；买满后均价 ${num(plan.avg_cost_if_full)}</text></svg>`;
+    const pos = (v) => clamp((v - lo) / (hi - lo || 1) * 100, 1, 99);
+    const pctDiff = (v) => isNum(v) && isNum(plan.price_now) && plan.price_now > 0 ? `${v >= plan.price_now ? "+" : ""}${((v - plan.price_now) / plan.price_now * 100).toFixed(0)}%` : "";
+    const nowP = pos(plan.price_now);
+    const stopP = plan.stop_line_if_full ? pos(plan.stop_line_if_full) : null;
+    const medP = plan.target_price_at_median ? pos(plan.target_price_at_median) : null;
+    const stopAlign = stopP != null && stopP < 16 ? "ruler__flag--left" : "";
+    const medAlign = medP != null && medP > 84 ? "ruler__flag--right" : "";
+    const stopZone = stopP != null ? `<div class="ruler__zone ruler__zone--stop" style="left:0;width:${stopP.toFixed(2)}%"></div>` : "";
+    const upZone = medP != null && medP > nowP ? `<div class="ruler__zone ruler__zone--up" style="left:${nowP.toFixed(2)}%;width:${(medP - nowP).toFixed(2)}%"></div>` : "";
+    const ticks = (plan.levels || []).map((v, i) => {
+      const p = pos(v);
+      return `<div class="ruler__tick" style="left:${p.toFixed(2)}%" data-tip="${tipHtml(i === 0 ? "第 1 格（现价买入）" : `第 ${i + 1} 格`, [["触发价", num(v)], ["相对现价", i === 0 ? "0%" : pctDiff(v)]])}"><i></i><span>${i + 1}</span></div>`;
+    }).join("");
+    const stopFlag = stopP != null ? `<div class="ruler__flag ruler__flag--stop ${stopAlign}" style="left:${stopP.toFixed(2)}%"><span class="ruler__lbl">止损 <b>${num(plan.stop_line_if_full)}</b><em>${esc(pctDiff(plan.stop_line_if_full))}</em></span><i></i></div>` : "";
+    const medFlag = medP != null ? `<div class="ruler__flag ruler__flag--up ${medAlign}" style="left:${medP.toFixed(2)}%"><span class="ruler__lbl">回中位数 <b>${num(plan.target_price_at_median)}</b><em>${esc(pctDiff(plan.target_price_at_median))}</em></span><i></i></div>` : "";
+    const nowClose = stopP != null && Math.abs(nowP - stopP) < 15;
+    const nowFlag = `<div class="ruler__now${nowClose ? " ruler__now--shift" : ""}" style="left:${nowP.toFixed(2)}%"><span class="ruler__now-lbl">现价 <b>${num(plan.price_now)}</b></span><i></i></div>`;
+    return `<div class="ruler"><div class="ruler__stage"><div class="ruler__track">${stopZone}${upZone}</div>${ticks}${stopFlag}${medFlag}${nowFlag}</div></div>`;
+  }
+  function planLotsHtml(plan) {
+    const lots = plan.levels || [];
+    if (!lots.length) return "";
+    const pct = (v) => isNum(v) && isNum(plan.price_now) && plan.price_now > 0 ? `${v >= plan.price_now ? "+" : ""}${((v - plan.price_now) / plan.price_now * 100).toFixed(0)}%` : "";
+    const cells = lots.map((v, i) => `<div class="plan-lot"><span class="plan-lot__k">第 ${i + 1} 格</span><b class="plan-lot__v">${num(v)}</b><span class="plan-lot__sub">${i === 0 ? "现价" : esc(pct(v))}</span></div>`);
+    if (isNum(plan.avg_cost_if_full)) cells.push(`<div class="plan-lot plan-lot--avg"><span class="plan-lot__k">买满均价</span><b class="plan-lot__v">${num(plan.avg_cost_if_full)}</b><span class="plan-lot__sub">${esc(pct(plan.avg_cost_if_full))}</span></div>`);
+    if (isNum(plan.stop_line_if_full)) cells.push(`<div class="plan-lot plan-lot--stop"><span class="plan-lot__k">买满止损</span><b class="plan-lot__v">${num(plan.stop_line_if_full)}</b><span class="plan-lot__sub">${esc(pct(plan.stop_line_if_full))}</span></div>`);
+    return `<div class="plan-lots">${cells.join("")}</div>`;
   }
   function stepFlowHtml(steps) {
-    // 每一步一个节点：绿 = 过，橙 = 没过，灰 = 数据不足
+    // 每一步一张卡（2×2 网格），状态与判断摘要合在一起，不再重复列一遍清单
     const names = Object.keys(steps);
-    return `<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px">${names.map((k, i) => {
-      const v = steps[k], c = v.passed === true ? "--good" : v.passed === false ? "--warning" : "--muted";
-      return `<div style="flex:1;min-width:120px;border-top:4px solid var(${c});background:var(--surface-2);border-radius:6px;padding:7px 9px">
-        <div style="font-size:11px;color:var(--muted)">第 ${i + 1} 步</div><div style="font-weight:650">${esc(stepTitle(k))}</div>
-        <div style="font-size:12px;color:var(${c})">${v.passed === true ? "过" : v.passed === false ? "没过" : "数据不足"}</div></div>`;
-    }).join("")}</div><ul class="hint" style="padding-left:18px;margin:0">${names.map((k) => `<li>${esc(stepTitle(k))}：${esc(steps[k].summary)}</li>`).join("")}</ul>`;
+    return `<div class="step-grid">${names.map((k, i) => {
+      const v = steps[k];
+      const cls = v.passed === true ? "ok" : v.passed === false ? "no" : "na";
+      const badge = v.passed === true ? "通过" : v.passed === false ? "未通过" : "数据不足";
+      const tagCls = v.passed === true ? "tag--good" : v.passed === false ? "tag--warn" : "tag--muted";
+      return `<div class="step-card step-card--${cls}">
+        <div class="step-card__head"><span class="step-card__no">第 ${i + 1} 步</span><span class="tag ${tagCls}">${badge}</span></div>
+        <div class="step-card__title">${esc(stepTitle(k))}</div>
+        <div class="step-card__sum">${esc(v.summary || "—")}</div></div>`;
+    }).join("")}</div>`;
   }
   function monitorHtml(items) {
     if (!items || !items.length) return '<div class="empty">—</div>';
@@ -723,6 +818,28 @@
     return `<div class="monitor-summary monitor-summary--${bad ? "bad" : "ok"}"><i class="lamp${bad ? " lamp--bad" : ""}" style="margin-top:0"></i>${bad ? `${bad} 项需要注意，按规则停止加格` : `${items.length} 项全部正常`}</div>
       <div class="monitor-list">${items.map((m) => `<div class="monitor-row${m.ok ? "" : " monitor-row--bad"}"><i class="lamp${m.ok ? "" : " lamp--bad"}"></i>
         <div class="monitor-row__k">${esc(m.item.replace(/^基本面：/, ""))}<div class="monitor-row__rule">${esc(m.threshold)}</div></div><div class="monitor-row__v">${esc(m.value)}</div></div>`).join("")}</div>`;
+  }
+  function reasonCardHtml(card) {
+    const conf = { low: "低", medium: "中", high: "高" }[card.confidence] || card.confidence;
+    const list = (xs) => `<ul>${xs.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>`;
+    const hasTilt = (card.temporary || []).length || (card.structural || []).length;
+    const brief = card.summary || (card.points || []).length || hasTilt;
+    const tilt = hasTilt ? `<div class="rc__tilt">
+        <div class="rc__side rc__side--t"><div class="rc__k">偏暂时的理由</div>${(card.temporary || []).length ? list(card.temporary) : '<p class="muted">没有</p>'}</div>
+        <div class="rc__side rc__side--s"><div class="rc__k">偏结构的理由</div>${(card.structural || []).length ? list(card.structural) : '<p class="muted">没有</p>'}</div></div>` : "";
+    const left = `${card.summary ? `<p class="rc__sum">${esc(card.summary)}</p>` : ""}
+      ${(card.points || []).length ? `<div class="rc__pts">${card.points.map((p) => `<div class="rc__pt"><div class="rc__k">${esc(p.label)}</div><div class="rc__v">${esc(p.value)}</div></div>`).join("")}</div>` : ""}
+      ${(card.wrong_if || []).length ? `<div class="rc__wrong"><div class="rc__k">什么情况说明判断错了</div>${list(card.wrong_if)}</div>` : ""}`;
+    return `<div class="rc">
+      <div class="rc__head">${verdictTag({ verdict: card.verdict, verdict_text: card.verdict_text, stale: card.stale })}<span class="muted">把握${esc(conf)} · ${esc(card.updated)} · AI 写</span></div>
+      ${hasTilt ? `<div class="rc__cols"><div class="rc__main">${left}</div>${tilt}</div>` : left}
+      <div class="rc__folds">
+        <details class="fold"${brief ? "" : " open"}><summary>完整分析</summary><div class="md">${md(card.body)}</div></details>
+        <details class="fold"><summary>依据 ${card.sources.length} 条</summary><ul class="sources">${card.sources.map((s) => {
+          const u = safeUrl(s.url);
+          return `<li>${u ? `<a href="${esc(u)}" target="_blank" rel="noopener noreferrer">${esc(s.title)}</a>` : esc(s.title)} <span class="muted">${esc(s.date)}</span></li>`;
+        }).join("")}</ul></details>
+      </div></div>`;
   }
   function topicsFor(topics, sym) { return (topics || []).filter((t) => t.symbols.indexOf(sym) >= 0); }
   function topicMini(t) {
@@ -754,15 +871,22 @@
     const conclusionHtml = (sz) => {
       const passed = (RUN.finalists || []).indexOf(sym) >= 0, raw = rec ? liveStatus(rec, trData) : "观察池", st = raw === "观察池" && !passed ? "" : raw;
       if (!st) return `<p class="muted">没通过粗筛，不在观察池。你研究后仍想买，可以对 AI 说「把${esc(nm)}改成研究中」。</p>`;
-      return `<p>现在是 ${decisionTag(st)}。${st === "观察池" ? "通过粗筛的股票默认在观察池。" : ""}</p>` +
-        (sz ? `<p>按「仓位」规则，这一档最多占总资金 <b>${num(sz.total_pct, 1)}%</b>，每格约 <b>${num(sz.per_lot_pct, 2)}%</b>。最多同时拿 ${esc(sz.max_positions)} 只。</p>` : "") +
-        `<p class="hint help">研究完由你定状态。对 AI 说「把${esc(nm)}改成研究中」或「改成确认可买」，它写进 <code>config/decisions.yaml</code>，仓位跟着变。</p>`;
+      const stages = ["观察池", "研究中", "确认可买"];
+      const idx = stages.indexOf(st);
+      const stepper = `<div class="stage-bar">${stages.map((s, i) => `<div class="stage-step${i === idx ? " on" : i < idx ? " past" : ""}"><span class="stage-step__dot"></span><span>${esc(s)}</span></div>`).join('<span class="stage-arrow">→</span>')}</div>`;
+      const sizing = sz ? `<div class="sizing-pills">
+        <div class="sizing-pill"><span>单只上限</span><b>${num(sz.total_pct, 1)}%</b></div>
+        <div class="sizing-pill"><span>每格约占</span><b>${num(sz.per_lot_pct, 2)}%</b></div>
+        <div class="sizing-pill"><span>最多同时</span><b>${esc(sz.max_positions)} 只</b></div>
+      </div>` : "";
+      return `<div class="conclusion-row"><div class="conclusion-left">${stepper}<p class="hint help" style="margin:8px 0 0">研究完由你定状态。对 AI 说「把${esc(nm)}改成研究中」或「改成确认可买」，它写进 <code>config/decisions.yaml</code>，仓位跟着变。</p></div>${sizing}</div>`;
     };
-    const researchPanel = (card, cardBody, sz) => `<div class="panel research" id="research"><h2>细筛：研究这只股票</h2>
-      <p class="hint help">三步：AI 先查为什么便宜 → 值得继续就开跟踪，写假设、记证据 → 你定状态。所有股票的进度在「研究」页。</p>
-      <div class="rs-step"><div class="rs-no">1</div><div class="rs-body"><h3>AI 查的原因</h3>${cardBody}</div></div>
-      <div class="rs-step"><div class="rs-no">2</div><div class="rs-body"><h3>假设和证据</h3>${trackHtml(card)}</div></div>
-      <div class="rs-step"><div class="rs-no">3</div><div class="rs-body"><h3>你的结论</h3>${conclusionHtml(sz)}</div></div></div>`;
+    const researchPanel = (card, cardBody, sz) => `<section class="stock-sec research" id="research">
+      <div class="sec-head"><span class="sec-no">02</span><div><h2>细筛：研究这只股票</h2><p class="hint help">AI 查原因 → 你写假设、AI 找证据 → 你定状态</p></div></div>
+      <div class="panel"><h3 class="rs-title"><i class="rs-no">1</i>AI 查的原因</h3>${cardBody}</div>
+      <div class="panel"><h3 class="rs-title"><i class="rs-no">2</i>假设和证据</h3>${trackHtml(card)}</div>
+      <div class="panel"><h3 class="rs-title"><i class="rs-no">3</i>你的结论与仓位</h3>${conclusionHtml(sz)}</div>
+    </section>`;
     if (!d) {
       if (!rec) { app.innerHTML = header(sym, "") + '<div class="panel"><p>找不到这只股票。</p></div>'; return; }
       const pb = view(rec, "pb"), pe = view(rec, "pe_ttm"), ro = roicOf(rec);
@@ -772,7 +896,7 @@
           <div class="mini-stat"><div class="mini-stat__k">PE</div><div class="mini-stat__v">${isNum(pe.value) && pe.value > 0 ? num(pe.value, 1) : "—"}</div></div>
           <div class="mini-stat"><div class="mini-stat__k">ROIC</div><div class="mini-stat__v">${ro != null ? num(ro, 1) + "%" : "—"}</div></div></div>
         <div class="grid"><div class="panel"><h2>每一步的判断</h2><p class="hint">这只股票没有通过全部筛选，所以没有做回放。</p>${stepFlowHtml(rec.steps)}</div>
-          <div class="panel"><h2>PB 区间</h2><div class="svg-wrap" style="max-width:240px;margin:auto">${gaugeSVG(pb, "PB")}</div></div></div>
+          <div class="panel"><h2>PB 区间</h2><div class="svg-wrap" style="max-width:260px;margin:auto">${gaugeSVG(pb, "PB")}</div></div></div>
         ${tps.length || hub ? `<div style="margin-top:var(--panel-gap)">` + researchPanel(null, `<p class="muted">这只没有通过粗筛，AI 不查原因。</p>`, null) + "</div>" : ""}`;
       return;
     }
@@ -783,44 +907,92 @@
     const cf = (d.steps.cashflow || {}).metrics || {};
     const card = d.reason_card, op = rp.open_position, plan = d.plan;
     const ch = RUN.rules.charts || {}, roLine = isNum(ch.quadrant_roic) ? ch.quadrant_roic : 10;
-    const cardHtml = card ? `<p>${verdictTag({ verdict: card.verdict, verdict_text: card.verdict_text, stale: card.stale })}
-        <span class="muted">把握：${esc({ low: "低", medium: "中", high: "高" }[card.confidence] || card.confidence)} · 写于 ${esc(card.updated)}</span></p>
-        <div class="card-body">${esc(card.body)}</div><h4 style="margin:12px 0 4px">依据</h4><ul class="sources">${card.sources.map((s) => {
-          const u = safeUrl(s.url);
-          return `<li>${u ? `<a href="${esc(u)}" target="_blank" rel="noopener noreferrer">${esc(s.title)}</a>` : esc(s.title)} <span class="muted">${esc(s.date)}</span></li>`;
-        }).join("")}</ul>` :
+    const valThr = RUN.rules.valuation && isNum(RUN.rules.valuation.max_percentile) ? RUN.rules.valuation.max_percentile : 20;
+    const cardHtml = card ? reasonCardHtml(card) :
       `<p class="muted">还没有原因卡。对你的 AI 说「查一下${esc(d.name)}为什么便宜，写成原因卡」，它查完会更新看板。</p>`;
     const first = used[0] && d.valuation_paths[used[0]] ? used[0] : metrics[0];
-    const stat = (k, v) => `<div class="mini-stat"><div class="mini-stat__k">${esc(k)}</div><div class="mini-stat__v">${v}</div></div>`;
     const gr = RUN.rules.grid, rightPlan = plan && plan.entry === "right", sz = plan && plan.sizing;
+    const pbV = views.pb || {}, peV = views.pe_ttm || {};
+    const scorePct = isNum(d.score) ? clamp(d.score, 0, 100) : 0;
+    const scoreColor = scorePct >= 75 ? "--good" : scorePct >= 50 ? "--cat-1" : "--warning";
+    const pctTag = (p) => isNum(p) ? `<span class="kpi-pill${p <= valThr ? " kpi-pill--good" : ""}">${num(p, 0)}% 分位</span>` : "";
+    const roicVal = d.roic && isNum(d.roic.roic) ? d.roic.roic : null;
+    const roicAvg = (d.roic_years || []).slice(-5).length ? (d.roic_years.slice(-5).reduce((a, y) => a + y.roic, 0) / d.roic_years.slice(-5).length) : null;
+    const fcfRatio = isNum(cf.fcf_to_profit) ? cf.fcf_to_profit : null;
+    const alpha = isNum(sm.total_return_on_budget) && isNum(sm.buy_and_hold) ? sm.total_return_on_budget - sm.buy_and_hold : null;
+    const rpPills = [
+      isNum(sm.max_drawdown) ? `<span class="meta-pill">最大回撤 ${signed(sm.max_drawdown)}</span>` : "",
+      sm.campaigns != null ? `<span class="meta-pill">完成 <b>${sm.campaigns}</b> 轮 · 赚钱 <b>${sm.wins == null ? "—" : sm.wins}</b> 轮</span>` : "",
+      op ? `<span class="meta-pill meta-pill--accent">持有中 ${op.lots} 格 · 均价 ${num(op.avg_cost)}</span>` : "",
+    ].filter(Boolean).join("");
+
     app.innerHTML = header(d.name, `${esc(d.symbol)} · ${esc(d.industry || "")} ${rec ? decisionTag(liveStatus(rec, trData)) : ""}`) +
-      `<a class="back" href="#/">← 总览</a>
-      <div class="mini-stats">
-        ${stat("打分", num(d.score, 0))}
-        ${stat("PB", num((views.pb || {}).value) + `<small>${isNum((views.pb || {}).percentile) ? num(views.pb.percentile, 0) + "% 分位" : ""}</small>`)}
-        ${stat("PE", (isNum((views.pe_ttm || {}).value) && views.pe_ttm.value > 0 ? num(views.pe_ttm.value, 1) : "—") + `<small>${isNum((views.pe_ttm || {}).percentile) ? num(views.pe_ttm.percentile, 0) + "% 分位" : ""}</small>`)}
-        ${stat("ROIC", d.roic && isNum(d.roic.roic) ? num(d.roic.roic, 1) + "%" + `<small>${d.roic.fiscal_year} 年</small>` : "—")}
-        ${stat("回放收益", signed(sm.total_return_on_budget))}
-        ${stat("同期一直持有", signed(sm.buy_and_hold))}
+      `<div class="stock-nav">
+        <a class="back" href="#/">← 总览</a>
+        <div class="stock-jumps">
+          <button class="jump-btn" data-act="jump" data-target="sec-check"><span>01</span> 估值与体检</button>
+          <button class="jump-btn" data-act="jump" data-target="research"><span>02</span> 细筛研究</button>
+          <button class="jump-btn" data-act="jump" data-target="sec-plan"><span>03</span> 买卖与回放</button>
+        </div>
       </div>
-      <div class="panel"><div class="panel__head"><div><h2>估值走廊</h2><p class="hint help">蓝线是估值，蓝色带是每个时点「只用当时以前的数据」算出的 10%~90% 分位区间，虚线是中位数。蓝线贴着带子下沿，就是历史上便宜的时候。${used.length === 1 && metrics.length > 1 ? "这只按规则只看 " + esc(names[used[0]] || used[0]) + "。" : ""}</p></div>
-        <div class="seg" id="mseg">${metrics.map((m) => `<button data-m="${esc(m)}" class="${m === first ? "on" : ""}">${esc(names[m] || m)}</button>`).join("")}</div></div>
-        <div class="corridor-split"><div class="chart" id="c1"></div><div class="gauge-box svg-wrap" id="gauge"></div></div></div>
-      <div class="grid">
-        <div class="panel"><h2>ROIC 逐年</h2><p class="hint help">ROIC = 税后经营利润 ÷（股东权益 + 有息负债）。只用已经公布的年报。悬停看分子分母。</p><div class="svg-wrap">${roicBarsSVG(d.roic_years, roLine)}</div></div>
-        <div class="panel"><h2>现金流（最近 ${esc(RUN.rules.cashflow.years)} 个财年）</h2><p class="hint help">自由现金流 = 经营现金流 − 资本开支。绿色柱子长期比紫色（利润）矮，说明利润没有变成现金。</p><div class="svg-wrap">${cashBarsSVG(cf.years)}</div></div>
+      <div class="mini-stats stock-kpis">
+        <div class="mini-stat mini-stat--score">
+          <div class="mini-stat__k">综合打分</div>
+          <div class="mini-stat__v">${num(d.score, 0)}<small>/ 100</small></div>
+          <div class="kpi-bar" style="margin-top:6px"><i style="width:${scorePct}%;background:var(${scoreColor})"></i></div>
+        </div>
+        <div class="mini-stat">
+          <div class="mini-stat__k">PB 市净率</div>
+          <div class="mini-stat__v">${num(pbV.value)} ${pctTag(pbV.percentile)}</div>
+        </div>
+        <div class="mini-stat">
+          <div class="mini-stat__k">PE 市盈率</div>
+          <div class="mini-stat__v">${isNum(peV.value) && peV.value > 0 ? num(peV.value, 1) : "—"} ${pctTag(peV.percentile)}</div>
+        </div>
+        <div class="mini-stat">
+          <div class="mini-stat__k">最新 ROIC</div>
+          <div class="mini-stat__v">${roicVal != null ? num(roicVal, 1) + "%" : "—"} ${d.roic && d.roic.fiscal_year ? `<small>${d.roic.fiscal_year} 年</small>` : ""}</div>
+        </div>
+        <div class="mini-stat">
+          <div class="mini-stat__k">网格回放收益</div>
+          <div class="mini-stat__v">${signed(sm.total_return_on_budget)}${alpha != null ? `<small>超额 ${signedText(alpha)}</small>` : ""}</div>
+        </div>
+        <div class="mini-stat">
+          <div class="mini-stat__k">同期一直持有</div>
+          <div class="mini-stat__v">${signed(sm.buy_and_hold)}<small>近 ${esc(gr.replay_years)} 年</small></div>
+        </div>
       </div>
-      <div class="grid stock-checks">
-        <div class="panel"><h2>粗筛每一步的判断</h2>${stepFlowHtml(d.steps)}</div>
-        ${researchPanel(card, cardHtml, sz)}
-        <div class="panel"><h2>监控清单</h2><p class="hint help">基本面按最新年报计算；任何一盏灯变红，按规则停止加格。</p>${monitorHtml(d.monitor)}</div>
-      </div>
-      <div class="panel" style="margin-top:var(--panel-gap)"><h2>网格回放（近 ${esc(RUN.rules.grid.replay_years)} 年）</h2><p class="hint help">箭头是回放里的买卖点。${op ? "目前回放中持有，虚线是持仓均价和下一格。" : "虚线是「如果今天开始」的计划格子和止损线。"}青色虚线：估值回到中位数时的大致价格（假设账面或盈利不变）。</p>
-        ${rp.ok ? '<div class="chart" id="c2"></div>' : `<div class="empty">${esc(rp.note || "没有回放")}</div>`}
-        <h2 style="margin-top:14px">每一轮赚了多少</h2><p class="hint">按实际投入算。红色赚钱、绿色亏钱（A 股习惯）；虚线框是还没卖的这一轮。最大回撤 ${signed(sm.max_drawdown)}，完成 ${sm.campaigns == null ? "—" : sm.campaigns} 轮，赚钱 ${sm.wins == null ? "—" : sm.wins} 轮。</p>
-        <div class="svg-wrap">${campaignBarsSVG(rp.campaigns, op)}</div></div>
-      ${plan ? `<div class="panel" style="margin-top:var(--panel-gap)"><h2>如果今天开始</h2><p class="hint">现价 ${num(plan.price_now)}（${esc(plan.price_date)}），${rightPlan ? `右侧买入：等收盘站上 ${esc(gr.right_ma_days)} 日均线再买第 1 格，之后每涨` : "每跌"} ${esc(gr.step_pct)}% 加一格，最多 ${esc(gr.max_lots)} 格。左边红色是止损以下，右边绿色是估值回到中位数的空间。</p><div class="svg-wrap" style="max-width:860px">${planRulerSVG(plan)}</div>
-          ${sz ? `<p>建议仓位：这只现在是「${esc(sz.status)}」，最多占总资金 <b>${num(sz.total_pct, 1)}%</b>，每格约 <b>${num(sz.per_lot_pct, 2)}%</b>（怎么来的见上面「你的结论」）。</p>` : ""}</div>` : ""}`;
+
+      <section class="stock-sec" id="sec-check">
+        <div class="sec-head"><span class="sec-no">01</span><div><h2>估值与体检</h2><p class="hint help">先看估值处在历史什么位置、赚钱和现金流稳不稳、监控灯亮没亮</p></div></div>
+        <div class="panel"><div class="panel__head"><div><h2>估值走廊</h2><p class="hint help">蓝线是估值，蓝色带是每个时点「只用当时以前的数据」算出的 10%~90% 分位区间，虚线是中位数。蓝线贴着带子下沿，就是历史上便宜的时候。${used.length === 1 && metrics.length > 1 ? "这只按规则只看 " + esc(names[used[0]] || used[0]) + "。" : ""}</p></div>
+          <div class="seg" id="mseg">${metrics.map((m) => `<button data-m="${esc(m)}" class="${m === first ? "on" : ""}">${esc(names[m] || m)}</button>`).join("")}</div></div>
+          <div class="corridor-split"><div class="chart" id="c1"></div><div class="gauge-box svg-wrap" id="gauge"></div></div>
+          <div class="legend-row"><div class="legend-items"><span class="legend-item"><i class="swatch" style="background:var(--cat-1)"></i>估值走势</span><span class="legend-item"><i class="swatch" style="background:var(--band-fill);border:1px solid var(--band-edge)"></i>历史 10%–90% 区间</span><span class="legend-item"><i class="swatch" style="height:0;border-top:2px dashed var(--text-secondary)"></i>历史中位数</span></div></div></div>
+        <div class="grid">
+          <div class="panel"><div class="panel__head"><div><h2>ROIC 逐年</h2><p class="hint help">ROIC = 税后经营利润 ÷（股东权益 + 有息负债）。只用已经公布的年报。悬停看分子分母。</p></div>${roicAvg != null ? `<span class="meta-pill">近 5 年均 <b>${num(roicAvg, 1)}%</b></span>` : ""}</div><div class="svg-wrap">${roicBarsSVG(d.roic_years, roLine)}</div></div>
+          <div class="panel"><div class="panel__head"><div><h2>现金流（最近 ${esc(RUN.rules.cashflow.years)} 个财年）</h2><p class="hint help">自由现金流 = 经营现金流 − 资本开支。绿色柱子长期比紫色（利润）矮，说明利润没有变成现金。</p></div>${fcfRatio != null ? `<span class="meta-pill">累计 FCF/利润 <b>${num(fcfRatio, 2)}</b></span>` : ""}</div><div class="svg-wrap">${cashBarsSVG(cf.years)}</div></div>
+        </div>
+        <div class="grid stock-checks">
+          <div class="panel"><h2>粗筛每一步的判断</h2>${stepFlowHtml(d.steps)}</div>
+          <div class="panel"><h2>监控清单</h2><p class="hint help">基本面按最新年报计算；任何一盏灯变红，按规则停止加格。</p>${monitorHtml(d.monitor)}</div>
+        </div>
+      </section>
+
+      ${researchPanel(card, cardHtml, sz)}
+
+      <section class="stock-sec" id="sec-plan">
+        <div class="sec-head"><span class="sec-no">03</span><div><h2>买卖计划与回放</h2><p class="hint help">看这套网格过去 ${esc(gr.replay_years)} 年怎么买卖，以及如果今天开始怎么挂单</p></div></div>
+        <div class="panel"><h2>网格回放（近 ${esc(gr.replay_years)} 年）</h2><p class="hint help">箭头是回放里的买卖点。${op ? "目前回放中持有，虚线是持仓均价和下一格。" : "虚线是「如果今天开始」的计划格子和止损线。"}青色虚线：估值回到中位数时的大致价格（假设账面或盈利不变）。</p>
+          ${rp.ok ? '<div class="chart" id="c2"></div>' : `<div class="empty">${esc(rp.note || "没有回放")}</div>`}
+          <div class="replay-subhead"><h3>每一轮赚了多少</h3><div class="meta-pills">${rpPills}</div></div>
+          <p class="hint help">按实际投入算。红色赚钱、绿色亏钱（A 股习惯）；虚线框是还没卖的这一轮。</p>
+          ${campaignBarsSVG(rp.campaigns, op)}</div>
+        ${plan ? `<div class="panel"><h2>如果今天开始</h2><p class="hint">现价 ${num(plan.price_now)}（${esc(plan.price_date)}），${rightPlan ? `右侧买入：等收盘站上 ${esc(gr.right_ma_days)} 日均线再买第 1 格，之后每涨` : "每跌"} ${esc(gr.step_pct)}% 加一格，最多 ${esc(gr.max_lots)} 格。左侧红色为止损以下，右侧绿色为估值回到中位数的空间。</p>
+          ${planRulerSVG(plan)}
+          ${planLotsHtml(plan)}
+          ${sz ? `<p class="plan-sizing">建议仓位：当前状态「<b>${esc(sz.status)}</b>」，最多占总资金 <b>${num(sz.total_pct, 1)}%</b>，每格约 <b>${num(sz.per_lot_pct, 2)}%</b>。</p>` : ""}</div>` : ""}
+      </section>`;
     const draw = (m) => {
       clearCharts();
       corridorChart(document.getElementById("c1"), d.valuation_paths[m] || []);
@@ -840,34 +1012,34 @@
   const DCOLOR = { support: "--good", against: "--critical", neutral: "--muted" };
   function timelineSVG(t) {
     const ev = t.evidence.filter((e) => e.date);
-    const W = 900, rowH = 26, L = 70, R = 16, T = 18, hs = t.hypotheses, H = T + hs.length * rowH + 22, w = W - L - R;
+    const W = 1080, rowH = 26, L = 58, R = 18, T = 20, hs = t.hypotheses, H = T + hs.length * rowH + 18, w = W - L - R;
     if (!ev.length) {
       // 空态：每条假设一条虚线轴，等证据落上来
-      let o = `<svg viewBox="0 0 ${W} ${H}"><text x="${L}" y="12" font-size="11" fill="var(--muted)">证据时间线（还没有证据）</text><text x="${L + w}" y="12" text-anchor="end" font-size="11" fill="var(--muted)">今天</text>`;
+      let o = `<svg viewBox="0 0 ${W} ${H}"><text x="${L}" y="12" font-size="10.5" fill="var(--muted)">证据时间线（还没有证据）</text><text x="${L + w}" y="12" text-anchor="end" font-size="10.5" fill="var(--muted)">今天</text>`;
       hs.forEach((h, i) => {
         const y = T + i * rowH + rowH / 2;
-        o += `<text x="${L - 10}" y="${y + 4}" text-anchor="end" font-size="12" font-weight="650" fill="var(--text-primary)">${esc(h.id)}</text>` +
-          `<line x1="${L}" x2="${L + w}" y1="${y}" y2="${y}" stroke="var(--baseline)" stroke-dasharray="4 4"/><circle cx="${L + w}" cy="${y}" r="4" fill="var(--baseline)"/>`;
+        o += `<text x="${L - 10}" y="${y + 4}" text-anchor="end" font-size="11" font-weight="600" fill="var(--text-secondary)">${esc(h.id)}</text>` +
+          `<line x1="${L}" x2="${L + w}" y1="${y}" y2="${y}" stroke="var(--baseline)" stroke-dasharray="4 4"/><circle cx="${L + w}" cy="${y}" r="3.5" fill="var(--baseline)"/>`;
       });
-      return o + `<text x="${L}" y="${H - 4}" font-size="11" fill="var(--muted)">对你的 AI 说「按这份跟踪的假设找最近的证据」，找到的会按日期落在线上：▲ 支持、▼ 反对。</text></svg>`;
+      return o + `<text x="${L}" y="${H - 3}" font-size="10.5" fill="var(--muted)">对你的 AI 说「按这份跟踪的假设找最近的证据」，找到的会按日期落在线上：▲ 支持、▼ 反对。</text></svg>`;
     }
     const d0 = new Date(ev[0].date), d1 = new Date(Math.max(new Date(ev[ev.length - 1].date), new Date()));
     const span = Math.max(1, d1 - d0), xs = (d) => L + (new Date(d) - d0) / span * w;
-    let o = `<svg viewBox="0 0 ${W} ${H}"><text x="${L}" y="12" font-size="11" fill="var(--muted)">${esc(ev[0].date)}</text><text x="${L + w}" y="12" text-anchor="end" font-size="11" fill="var(--muted)">今天</text>`;
+    let o = `<svg viewBox="0 0 ${W} ${H}"><text x="${L}" y="12" font-size="10.5" fill="var(--muted)">${esc(ev[0].date)}</text><text x="${L + w}" y="12" text-anchor="end" font-size="10.5" fill="var(--muted)">今天</text>`;
     hs.forEach((h, i) => {
       const y = T + i * rowH + rowH / 2;
-      o += `<text x="${L - 10}" y="${y + 4}" text-anchor="end" font-size="12" font-weight="650" fill="var(--text-primary)">${esc(h.id)}</text><line x1="${L}" x2="${L + w}" y1="${y}" y2="${y}" stroke="var(--gridline)" stroke-width="2"/>`;
+      o += `<text x="${L - 10}" y="${y + 4}" text-anchor="end" font-size="11" font-weight="600" fill="var(--text-secondary)">${esc(h.id)}</text><line x1="${L}" x2="${L + w}" y1="${y}" y2="${y}" stroke="var(--gridline)" stroke-width="1.5"/>`;
       ev.filter((e) => e.hypothesis === h.id).forEach((e) => {
         const x = xs(e.date), c = `var(${DCOLOR[e.direction]})`;
         const tp = tipHtml(e.title, [["日期", e.date], ["方向", { support: "支持", against: "反对", neutral: "中性" }[e.direction]], ["", e.note], ["来自", e.by === "ai" ? "AI 扫描" : e.by === "me" ? "我自己" : e.by]].concat(e.source ? [["来源", e.source]] : []));
-        const shape = e.direction === "support" ? `<path d="M${x} ${y - 7}L${x + 6} ${y + 4}L${x - 6} ${y + 4}Z" fill="${c}"/>` :
-          e.direction === "against" ? `<path d="M${x} ${y + 7}L${x + 6} ${y - 4}L${x - 6} ${y - 4}Z" fill="${c}"/>` : `<circle cx="${x}" cy="${y}" r="5" fill="${c}"/>`;
+        const shape = e.direction === "support" ? `<path d="M${x} ${y - 6}L${x + 5.5} ${y + 3.5}L${x - 5.5} ${y + 3.5}Z" fill="${c}"/>` :
+          e.direction === "against" ? `<path d="M${x} ${y + 6}L${x + 5.5} ${y - 3.5}L${x - 5.5} ${y - 3.5}Z" fill="${c}"/>` : `<circle cx="${x}" cy="${y}" r="4.5" fill="${c}"/>`;
         const u = safeUrl(e.url);
-        o += `<g data-tip="${tp}" style="cursor:${u ? "pointer" : "default"}" ${u ? `data-url="${esc(u)}"` : ""}><circle cx="${x}" cy="${y}" r="10" fill="transparent"/>${shape}</g>`;
+        o += `<g data-tip="${tp}" style="cursor:${u ? "pointer" : "default"}" ${u ? `data-url="${esc(u)}"` : ""}><circle cx="${x}" cy="${y}" r="9" fill="transparent"/>${shape}</g>`;
       });
     });
     const other = ev.filter((e) => !e.hypothesis);
-    if (other.length) o += `<text x="${L}" y="${H - 4}" font-size="11" fill="var(--muted)">另有 ${other.length} 条没有对应假设的证据</text>`;
+    if (other.length) o += `<text x="${L}" y="${H - 3}" font-size="10.5" fill="var(--muted)">另有 ${other.length} 条没有对应假设的证据</text>`;
     return o + "</svg>";
   }
   function balanceSVG(sup, ag) {
@@ -889,31 +1061,42 @@
     return `<div class="svg-wrap" style="margin-top:8px">${pbr.length ? pbRangeSVG(pbr) : ""}</div>` +
       (missing.length ? `<div class="muted" style="font-size:12px">这次结果里没有：${missing.map(esc).join("、")}（跑 run 时加进股票池就能看到）</div>` : "");
   }
+  function evBar(list) {
+    const sup = list.filter((e) => e.direction === "support").length, ag = list.filter((e) => e.direction === "against").length, neu = list.length - sup - ag;
+    const tot = Math.max(1, list.length);
+    return `<div class="evbar"><i style="width:${sup / tot * 100}%;background:var(--good)"></i><i style="width:${ag / tot * 100}%;background:var(--critical)"></i><i style="width:${neu / tot * 100}%;background:var(--baseline)"></i></div>
+      <div class="evcount"><span style="color:var(--good)">支持 ${sup}</span><span style="color:var(--critical)">反对 ${ag}</span><span>中性 ${neu}</span></div>`;
+  }
+  function evItems(list) {
+    return `<ul class="ev-list">${list.slice().reverse().map((e) => {
+      const u = safeUrl(e.url);
+      return `<li><i class="dot" style="background:var(${DCOLOR[e.direction]})"></i><span class="muted ev-date">${esc(e.date || "")}</span>
+        <span>${e.note ? esc(e.note) : ""} <span class="muted">${u ? `<a href="${esc(u)}" target="_blank" rel="noopener noreferrer">${esc(e.title)}</a>` : esc(e.title)}</span></span></li>`;
+    }).join("")}</ul>`;
+  }
   function topicCard(t, bySym) {
-      const sup = t.evidence.filter((e) => e.direction === "support").length, ag = t.evidence.filter((e) => e.direction === "against").length;
-      const tot = Math.max(1, t.evidence.length);
+      const groups = t.hypotheses.map((h) => ({ h, ev: t.evidence.filter((e) => e.hypothesis === h.id) }));
+      const other = t.evidence.filter((e) => !e.hypothesis);
+      if (other.length) groups.push({ h: { id: "其他", short: "没有对应假设", text: "这些证据没有标对应哪条假设。", status: "open", status_text: "" }, ev: other });
+      const shortOf = (h) => h.short || (h.text.length > 16 ? h.text.slice(0, 16) + "…" : h.text);
+      const key = (h) => esc(t.id + ":" + h.id);
+      const scan = t.scan && t.scan !== "off" ? `<span>AI ${esc({ daily: "每天", weekly: "每周" }[t.scan])}找证据</span>` : "";
       return `<div class="topic"><div class="topic__head"><div><h3 class="topic__title">${esc(t.title)}</h3>
-        <div class="topic__meta">${t.example ? '<span class="tag tag--muted">示例</span>' : ""}<span class="tag tag--muted">${t.kind === "theme" ? "主题" : "个股"}</span>
-          <span class="tag ${t.status === "active" ? "tag--good" : "tag--muted"}">${esc({ active: "跟踪中", paused: "暂停", closed: "已结束" }[t.status])}</span>
-          <span>AI 扫描：${esc({ daily: "每天", weekly: "每周", off: "不自动" }[t.scan])}${t.last_scanned ? "，上次 " + esc(t.last_scanned) : ""}</span>
-          <span>tracking/${esc(t.id)}.md</span></div>
-          <div class="topic__meta">${t.symbols.map((s) => `<a class="chip" href="#/stock/${esc(encodeURIComponent(s))}">${esc((bySym[s] || {}).name || s)}</a>`).join("")}</div></div>
-        <div style="min-width:200px"><div class="muted" style="font-size:12px;margin-bottom:4px">证据：支持 ${sup} · 反对 ${ag} · 中性 ${t.evidence.length - sup - ag}</div>
-          <div style="display:flex;height:10px;gap:2px;border-radius:5px;overflow:hidden;background:var(--surface-3)"><div style="width:${sup / tot * 100}%;background:var(--good)"></div><div style="width:${ag / tot * 100}%;background:var(--critical)"></div></div></div></div>
-        <div style="margin-top:10px">${t.hypotheses.map((h) => {
-          const n = t.evidence.filter((e) => e.hypothesis === h.id);
-          return `<div class="hyp"><div><b>${esc(h.id)}</b><br><span class="tag ${HCOLOR[h.status]}">${esc(h.status_text)}</span></div>
-            <div><div class="hyp__text">${esc(h.text)}</div>${h.verify ? `<div class="hyp__rule" style="border-left:3px solid var(--cat-1);padding-left:7px"><b>怎么验证：</b>${esc(h.verify)}</div>` : ""}${h.wrong_if ? `<div class="hyp__rule" style="border-left:3px solid var(--critical);padding-left:7px"><b>什么情况说明想错了：</b>${esc(h.wrong_if)}</div>` : ""}</div>
-            <div>${balanceSVG(n.filter((e) => e.direction === "support").length, n.filter((e) => e.direction === "against").length)}</div></div>`;
-        }).join("")}</div>
-        ${linkedStocksSVG(t.symbols, bySym)}
+        <div class="topic__meta">${t.example ? '<span class="tag tag--muted">示例</span>' : ""}${t.kind === "theme" ? '<span class="tag tag--muted">主题</span>' : ""}
+          <span class="tag ${t.status === "active" ? "tag--good" : "tag--muted"}">${esc({ active: "跟踪中", paused: "暂停", closed: "已结束" }[t.status])}</span>${scan}
+          ${t.kind === "theme" ? t.symbols.map((s) => `<a class="chip" href="#/stock/${esc(encodeURIComponent(s))}">${esc((bySym[s] || {}).name || s)}</a>`).join("") : ""}</div></div>
+        <div class="topic__sum">${evBar(t.evidence)}</div></div>
+        <div class="hgrid">${groups.map(({ h, ev }) => `<button class="hcard" data-act="hyp" data-h="${key(h)}">
+          <div class="hcard__top"><b>${esc(h.id)}</b>${h.status_text ? `<span class="tag ${HCOLOR[h.status]}">${esc(h.status_text)}</span>` : ""}</div>
+          <div class="hcard__name">${esc(shortOf(h))}</div>${evBar(ev)}</button>`).join("")}</div>
+        ${groups.map(({ h, ev }) => `<div class="hdetail" data-h="${key(h)}" hidden>
+          <p class="hdetail__text"><b>${esc(h.id)}</b> ${esc(h.text)}</p>
+          ${h.verify || h.wrong_if ? `<div class="hdetail__rules">${h.verify ? `<div class="hrule hrule--v"><div class="rc__k">怎么验证</div>${esc(h.verify)}</div>` : ""}${h.wrong_if ? `<div class="hrule hrule--w"><div class="rc__k">什么情况说明想错了</div>${esc(h.wrong_if)}</div>` : ""}</div>` : ""}
+          ${ev.length ? evItems(ev) : '<p class="muted">还没有证据。</p>'}</div>`).join("")}
+        ${t.kind === "theme" ? linkedStocksSVG(t.symbols, bySym) : ""}
         <div class="svg-wrap" style="margin-top:6px">${timelineSVG(t)}</div>
-        ${t.evidence.length ? `<ul class="ev-list">${t.evidence.slice().reverse().slice(0, 8).map((e) => {
-          const u = safeUrl(e.url);
-          return `<li><i class="dot" style="background:var(${DCOLOR[e.direction]})"></i><span class="muted">${esc(e.date)} ${esc(e.hypothesis)}</span>
-            <span>${u ? `<a href="${esc(u)}" target="_blank" rel="noopener noreferrer">${esc(e.title)}</a>` : esc(e.title)}${e.note ? " — " + esc(e.note) : ""}${e.source ? ` <span class="muted">（来源：${esc(e.source)}）</span>` : ""}</span></li>`;
-        }).join("")}</ul>` : ""}
-        ${t.body ? `<div class="topic__body">${esc(t.body)}</div>` : ""}</div>`;
+        ${(t.next || []).length ? `<div class="nextcard"><div class="rc__k">后续建议</div><ul>${t.next.map((n) => `<li>${esc(n)}</li>`).join("")}</ul></div>` : ""}
+        ${t.body ? `<details class="fold"><summary>笔记</summary><div class="md">${md(t.body)}</div></details>` : ""}</div>`;
   }
 
   // 总览副标题：粗筛的步骤按这次结果实际跑的写，改了规则也对得上

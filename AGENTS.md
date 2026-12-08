@@ -147,13 +147,14 @@
    - 每条依据都要有标题、真实可打开的链接、发布日期。找不到出处的说法不写。
    - 不编造数字、日期、链接。拿不准就写 `unclear`，并写清还缺什么信息。
    - 正文写三件事：市场在担心什么；为什么判断是暂时性或结构性；什么情况说明判断错了。
+   - 看板默认只显示精简版，正文收起。所以字段区要写精简版：`summary` 一句话结论（60 字内）、`points` 市场担心的最多 4 个数字、`temporary` 和 `structural` 偏暂时、偏结构的理由、`wrong_if` 判断错的信号（各最多 3 条、每条 40 字内）。精简版里的每个数字都要在正文或出处里找得到。
 5. 写完跑 `python -m avr check`，再跑 `python -m avr run` 让看板更新。
 
 ## 用户要开跟踪、写假设（跟踪）
 
 **先看是不是接入了 Hub**：跑 `python -m avr check`，输出里有「接入 Hub：<路径>」就是接入了（判断方法见 `avr/hub.py` 开头）。接入了 Hub 时，**不要在 `tracking/` 新开跟踪**：假设按 Hub 的规则写进 Hub 工作区的 `hypothesis/`（模板和字段见 Hub 的 `system/integrations/hypothesis-tracker.md` 和 `system/integrations/object-model.md`），顶部 `linked_entities` 写股票代码，例如 `600104.SH`、`00700.HK`。`tracking/` 里已有的旧跟踪不动，用户要搬再按 Hub 模板重写。下面这一节只适用于没接入 Hub、单独使用的情况。
 
-原因卡是你的初步扫描；跟踪是用户自己的持续研究。一份跟踪是 `tracking/<名字>.md`，格式见 `avr/tracking.py` 开头，`tracking/example-*.md` 是示例。
+原因卡是你的初步扫描；跟踪是用户自己的持续研究。看板上每条假设是一张点开的小卡片：假设写 `short`（12 字内的短名），下一步要查的写进 `next`（最多 5 条，每条 50 字内），正文只写简短的想法，不要写长篇的现状总结（证据已经按假设列出来了）。一份跟踪是 `tracking/<名字>.md`，格式见 `avr/tracking.py` 开头，`tracking/example-*.md` 是示例。
 
 - **开跟踪**：和用户一起定假设。每条假设写三件事：`text` 假设是什么、`verify` 怎么验证（看哪个数据、哪份报告）、`wrong_if` 什么情况说明想错了。先提 2~4 条给用户挑，用户点头再写进文件。假设要能被事实检验，不写「公司很好」这种验证不了的话。
 - **找证据**：按每条假设的 `verify` 上网查。找到的记进 `evidence`：日期、对应假设、`direction`（support / against / neutral）、标题、真实可打开的链接、一句话说明，`by: ai`。没有出处的不写；不编造数字、日期、链接。
