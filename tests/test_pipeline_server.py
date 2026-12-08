@@ -107,7 +107,8 @@ def test_server_endpoints(server):
     assert get(server + "/api/stock/600519.SH")[0] == 404
     code, ctype, body = get(server + "/")
     assert code == 200 and "text/html" in ctype and "策略可视化".encode() in body
-    for f, t in (("/app.js", "application/javascript"), ("/style.css", "text/css"),
+    assert b'href="/favicon.svg"' in body  # 不写的话浏览器去要 /favicon.ico，每次记一条 404
+    for f, t in (("/app.js", "application/javascript"), ("/style.css", "text/css"), ("/favicon.svg", "image/svg+xml"),
                  ("/vendor/lightweight-charts-4.2.3.js", "application/javascript")):
         code, ctype, _ = get(server + f)
         assert code == 200 and ctype.startswith(t)
