@@ -13,6 +13,7 @@ import os
 import platform
 import subprocess
 import sys
+import threading
 import time
 from datetime import date, datetime
 from pathlib import Path
@@ -57,6 +58,78 @@ def run_daily(cfg: Config) -> int:
         fh.write(line + "\n")
     print(line)
     return code
+
+
+class Refresher:
+    """看板上的「刷新数据」按钮：在后台线程里跑一次 run_daily，失败了自动再试一次。
+
+    同一时间只跑一个；状态给看板轮询。跑之前重读配置，看板开着时改过的规则也算进去。
+    """
+
+    RETRY_WAIT = 30  # 第一次失败后等多久再试（秒），网络抖一下的情况第二次通常能过
+
+    def __init__(self, cfg: Config) -> None:
+        self.cfg = cfg
+        self._lock = threading.Lock()
+        self.state = {"state": "idle", "started": None, "finished": None, "message": "", "attempts": 0}
+
+    def status(self) -> dict:
+        with self._lock:
+            return dict(self.state)
+
+    def start(self) -> bool:
+        """开始刷新。已经在跑时返回 False。"""
+        with self._lock:
+            if self.state["state"] == "running":
+                return False
+            self.state = {"state": "running", "started": f"{datetime.now():%Y-%m-%d %H:%M:%S}", "finished": None,
+                          "message": "", "attempts": 0}
+        threading.Thread(target=self._work, daemon=True).start()
+        return True
+
+    def _work(self) -> None:
+        code, line = 1, ""
+        for attempt in (1, 2):
+            with self._lock:
+                self.state["attempts"] = attempt
+            try:
+                from .config import load
+
+                cfg = load(self.cfg.config_dir, self.cfg.root)
+            except Exception as exc:  # 规则文件写坏了：重试也没用
+                code, line = 1, f"配置文件读不出来：{type(exc).__name__}: {str(exc)[:200]}"
+                break
+            code = run_daily(cfg)
+            line = last_log_line(cfg)
+            if code == 0:
+                break
+            if attempt == 1:
+                time.sleep(self.RETRY_WAIT)
+        with self._lock:
+            self.state.update(state="done" if code == 0 else "failed", message=line,
+                              finished=f"{datetime.now():%Y-%m-%d %H:%M:%S}")
+
+
+def last_log_line(cfg: Config) -> str:
+    log = log_path(cfg)
+    if not log.exists():
+        return ""
+    lines = [ln for ln in log.read_text(encoding="utf-8").splitlines() if ln.strip()]
+    return lines[-1] if lines else ""
+
+
+def scheduled(cfg: Config) -> bool:
+    """有没有设过每个工作日自动跑。查不出来时当作没设。"""
+    try:
+        system = platform.system()
+        if system == "Darwin":
+            return _plist_path().exists()
+        if system == "Windows":
+            return subprocess.run(["schtasks", "/Query", "/TN", TASK], capture_output=True).returncode == 0
+        out = subprocess.run(["crontab", "-l"], capture_output=True, text=True).stdout
+        return CRON_MARK in out
+    except (OSError, subprocess.SubprocessError):
+        return False
 
 
 def launcher(cfg: Config) -> List[str]:

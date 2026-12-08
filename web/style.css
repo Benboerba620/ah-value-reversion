@@ -49,6 +49,17 @@ a:hover { text-decoration: underline; }
 .chips { display: flex; gap: 8px; flex-wrap: wrap; }
 .chip { background: var(--surface-1); border: 1px solid var(--border); border-radius: var(--radius-pill);
   padding: 3px 11px; font-size: var(--font-size-small); color: var(--text-secondary); box-shadow: var(--shadow-control); }
+.chip--btn { cursor: pointer; font: inherit; font-size: inherit; color: var(--text-secondary); }
+.chip--btn:hover:not(:disabled) { background: var(--surface-3); color: var(--text-primary); }
+.chip--btn:disabled { cursor: default; opacity: .7; }
+.chip--btn[data-act="refresh"] { color: var(--cat-1); border-color: var(--cat-1); font-weight: 600; }
+.refresh-note { background: var(--surface-1); border: 1px solid var(--border); border-left: 4px solid var(--cat-1);
+  border-radius: var(--radius-sm); padding: 10px 14px; margin: -4px 0 16px; font-size: var(--font-size-label); line-height: 1.7; }
+.refresh-note--bad { border-left-color: var(--critical); }
+.refresh-note--bad b { color: var(--critical); }
+.hide-help .help { display: none !important; }
+.sidebar__help { display: block; color: var(--text-secondary); margin-bottom: 10px; }
+.sidebar__help.active { color: var(--text-primary); font-weight: 600; }
 .chip--demo { background: var(--warning-soft); color: var(--warning); border-color: transparent; font-weight: 600; }
 .notice { background: var(--surface-1); border: 1px solid var(--border); border-left: 4px solid var(--warning);
   border-radius: var(--radius-sm); padding: 10px 14px; margin-bottom: 16px; color: var(--text-secondary); font-size: var(--font-size-label); }
@@ -103,7 +114,9 @@ pre.code { background: var(--surface-2); border: 1px solid var(--border); border
   .layout { flex-direction: column; }
   .sidebar { position: static; width: 100%; height: auto; flex: 0 0 auto; flex-direction: row; align-items: center; flex-wrap: wrap; padding: 10px; }
   .sidebar__nav { display: flex; gap: 4px; flex-wrap: wrap; }
-  .sidebar__foot { display: none; }
+  .sidebar__foot { margin: 0 0 0 auto; padding: 4px 8px; }
+  .sidebar__note { display: none; }
+  .sidebar__help { margin: 0; }
   .grid { grid-template-columns: minmax(0, 1fr); }
   .sidebar__brand { padding: 4px 8px; }
   .funnel__row { grid-template-columns: 90px 1fr; }

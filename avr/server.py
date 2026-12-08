@@ -1,9 +1,11 @@
-"""看板网页服务（只用 Python 自带的库）。只读：网页上看结果，不能在网页上改数据。
+"""看板网页服务（只用 Python 自带的库）。网页上只看结果，不能改规则和研究记录；唯一的动作是「刷新数据」。
 
 接口：
   GET /api/run              最近一次结果（总览、漏斗、股票列表）
   GET /api/stock/<代码>      单只股票详情（估值走廊、网格回放、监控、原因卡）
   GET /api/rules            当前规则文件原文和解析结果
+  GET /api/refresh          刷新数据的进度，以及有没有设每天自动跑
+  POST /api/refresh         重跑一遍股票池（同 daily，后台跑，失败自动再试一次）；要带请求头 X-AVR: 1
 """
 from __future__ import annotations
 
@@ -20,6 +22,7 @@ from urllib.parse import unquote, urlparse
 
 from . import __version__, command, load_yaml, read_user_text
 from .config import Config
+from .daily import Refresher, scheduled
 from .symbols import normalize
 
 WEB_DIR = Path(__file__).resolve().parent.parent / "web"
@@ -57,6 +60,14 @@ def make_handler(cfg: Config, demo: bool):
         if not demo and (live / "run.json").exists():
             return live, "live"
         return cfg.data_dir / "demo_out", "demo"
+
+    refresher = Refresher(cfg)
+
+    def can_refresh() -> bool:
+        # 演示数据刷新没有意义；接了 Hub 时数据由 Hub 那边更新
+        from .hub import locate
+
+        return not demo and locate(cfg)[0] is None
 
     class Handler(BaseHTTPRequestHandler):
         server_version = "avr"
@@ -100,11 +111,27 @@ def make_handler(cfg: Config, demo: bool):
                 except Exception:
                     pass
 
+        def do_POST(self) -> None:
+            path = unquote(urlparse(self.path).path)
+            # 要求自定义请求头：别的网站不能借浏览器偷偷让本机看板开跑
+            if path != "/api/refresh" or self.headers.get("X-AVR") != "1":
+                self._json(404, {"error": "找不到"})
+                return
+            if not can_refresh():
+                self._json(403, {"error": "演示数据或接了 Hub 时，不在看板上刷新"})
+                return
+            started = refresher.start()
+            self._json(202 if started else 409, refresher.status())
+
         def _route(self) -> None:
             path = unquote(urlparse(self.path).path)
             data_dir, mode = current()
             if path == "/api/version":  # 再次打开看板时用来认出「这个端口上已经是我」
                 self._json(200, {"app": "visual-stock", "version": __version__, "root": str(cfg.root)})
+                return
+            if path == "/api/refresh":
+                ok = can_refresh()
+                self._json(200, dict(refresher.status(), available=ok, scheduled=scheduled(cfg) if ok else None))
                 return
             if path == "/api/run":
                 f = data_dir / "run.json"

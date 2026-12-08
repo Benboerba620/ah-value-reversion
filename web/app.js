@@ -5,6 +5,7 @@
   const app = document.getElementById("app");
   const LC = window.LightweightCharts;
   let RUN = null;
+  let REF = null;   // 刷新数据的状态（/api/refresh）：available 能不能在看板上刷新，scheduled 有没有设每天自动跑
   let charts = [];
 
   // ---------- 小工具 ----------
@@ -42,7 +43,7 @@
     const f = (RUN.funnel || []).find((x) => x.step === name);
     return f ? f.title : name;
   }
-  function setNav(page) { document.querySelectorAll("#nav a").forEach((a) => a.classList.toggle("active", a.dataset.page === page)); }
+  function setNav(page) { document.querySelectorAll(".sidebar a[data-page]").forEach((a) => a.classList.toggle("active", a.dataset.page === page)); }
   function header(title, sub) {
     const demo = RUN && RUN.serving_mode === "demo";
     const scope = { sample: `典型公司 ${RUN ? RUN.universe_size : ""} 只`, symbols: "指定的股票", universe: "完整股票池" }[RUN && RUN.scope] || "";
@@ -52,9 +53,76 @@
       RUN.snapshot && !demo ? `<span class="chip chip--demo" data-tip="${tipHtml("随项目附带的数据快照", [["参考日期", RUN.snapshot.as_of], ["股票", RUN.snapshot.universe_size + " 只"]], "想更新到最新数据，对你的 AI 说「用最新数据重跑一遍」。快照里没过期的数据会接着用。")}">数据快照 ${esc(RUN.snapshot.as_of)}</span>` : "",
       `<span class="chip">参考日期 ${esc(RUN.as_of)}</span>`,
       `<span class="chip">生成于 ${esc(RUN.generated_at)}</span>`,
+      REF && REF.available ? (REF.state === "running" ? '<button class="chip chip--btn" disabled>正在更新…</button>' :
+        '<button class="chip chip--btn" data-act="refresh" data-tip="重新取行情和估值，按规则重跑一遍，约 5 分钟，跑的时候可以接着看。不用 AI，不耗 AI 额度。">刷新数据</button>') : "",
+      `<button class="chip chip--btn" data-act="help">${helpHidden() ? "显示说明" : "隐藏说明"}</button>`,
     ].join("") : "";
-    return `<div class="topbar"><div><h1>${esc(title)}</h1>${sub ? `<div class="sub">${sub}</div>` : ""}</div><div class="chips">${chips}</div></div>`;
+    return `<div class="topbar"><div><h1>${esc(title)}</h1>${sub ? `<div class="sub">${sub}</div>` : ""}</div><div class="chips">${chips}</div></div>${refreshNote()}`;
   }
+
+  // ---------- 刷新数据 ----------
+  async function loadRefresh() {
+    try { REF = await getJSON("/api/refresh"); } catch (e) { REF = null; }
+    if (REF && REF.state === "running") pollRefresh();
+  }
+  let polling = false;
+  async function pollRefresh() {
+    if (polling) return;
+    polling = true;
+    while (REF && REF.state === "running") {
+      await new Promise((r) => setTimeout(r, 3000));
+      try { REF = await getJSON("/api/refresh"); } catch (e) { /* 看板短暂没响应，下一轮再问 */ }
+    }
+    polling = false;
+    if (REF && REF.state === "done") RUN = null;  // 换成新结果
+    route();
+  }
+  async function startRefresh() {
+    try {
+      const r = await fetch("/api/refresh", { method: "POST", headers: { "X-AVR": "1" } });
+      REF = Object.assign({}, REF, await r.json().catch(() => ({})));
+    } catch (e) {
+      REF = Object.assign({}, REF, { state: "failed", message: "看板没有响应：" + e.message });
+    }
+    route();
+    if (REF.state === "running") pollRefresh();
+  }
+  const FIX_ASK = "看板刷新数据失败了，帮我看 data/daily.log 找出原因，直接修好，再刷新一次";
+  function refreshNote() {
+    if (!REF || !REF.available) return "";
+    if (REF.state === "running") return `<div class="refresh-note">正在更新数据（${esc(REF.started || "")} 开始${REF.attempts > 1 ? "，第一次没成功，正在再试一次" : ""}）。约 5 分钟，跑完页面会自动换成新数据，现在可以接着看。</div>`;
+    if (REF.state === "failed") return `<div class="refresh-note refresh-note--bad"><b>刷新没成功，页面上还是上次的数据。</b>已经自动再试过一次。${REF.message ? `<br><span class="muted">${esc(REF.message)}</span>` : ""}
+      <br>把这句话发给你的 AI，它会找出原因并修好：<code>${esc(FIX_ASK)}</code> <button class="chip chip--btn" data-act="copyfix">复制</button></div>`;
+    return "";
+  }
+  function staleBanner() {
+    // 没设每天自动跑、数据超过 3 天没更新：在总览顶上提醒一句
+    if (!REF || !REF.available || REF.scheduled || REF.state === "running") return "";
+    const d = new Date(String(RUN.generated_at || "").slice(0, 10) + "T00:00:00");
+    if (isNaN(d)) return "";
+    const days = Math.floor((Date.now() - d.getTime()) / 86400000);
+    if (days <= 3) return "";
+    return `<div class="panel alert"><h2>数据已经 ${days} 天没更新</h2><p>数据停在 ${esc(String(RUN.generated_at).slice(0, 10))}。点右上角「刷新数据」更新一次；想以后每天自动更新，对你的 AI 说「帮我设成每个工作日收盘后自动更新」。</p></div>`;
+  }
+
+  // ---------- 说明文字开关：记在浏览器里，下次打开还是这样 ----------
+  function helpHidden() { try { return localStorage.getItem("avr.hideHelp") === "1"; } catch (e) { return false; } }
+  function applyHelp() { document.body.classList.toggle("hide-help", helpHidden()); }
+  document.addEventListener("click", (ev) => {
+    const b = ev.target.closest("[data-act]");
+    if (!b) return;
+    const act = b.dataset.act;
+    if (act === "refresh") { b.disabled = true; startRefresh(); }
+    if (act === "help") {
+      try { localStorage.setItem("avr.hideHelp", helpHidden() ? "0" : "1"); } catch (e) { /* 浏览器不让存，就只管这一次 */ }
+      applyHelp();
+      b.textContent = helpHidden() ? "显示说明" : "隐藏说明";
+    }
+    if (act === "copyfix") {
+      (navigator.clipboard ? navigator.clipboard.writeText(FIX_ASK) : Promise.reject()).then(() => { b.textContent = "已复制"; }, () => { b.textContent = "请手动选中复制"; });
+    }
+  });
+  applyHelp();
   function baseChart(el, height) {
     const chart = LC.createChart(el, {
       autoSize: true, height: height,
@@ -372,7 +440,7 @@
     return `<div class="panel alert${ag ? " alert--bad" : ""}"><h2>要点有没有变化</h2><p>${head} ${scan}</p>
       ${rows ? `<ul class="alert__list">${rows}</ul>` : ""}
       ${noPts.length ? `<p class="hint">要每天检查、但还没写要点的：${noPts.map((s) => `<a href="#/stock/${esc(encodeURIComponent(s.symbol))}/research">${esc(s.name)}</a>`).join("、")}。对你的 AI 说「帮我给${esc(noPts[0].name)}开一个跟踪，把细筛想好的要点写成假设」。</p>` : ""}
-      <p class="hint">假设成不成立由你定，AI 只记证据。</p></div>`;
+      <p class="hint help">假设成不成立由你定，AI 只记证据。</p></div>`;
   }
   async function renderHome() {
     setNav("home");
@@ -398,16 +466,16 @@
         <div class="stock-card__foot"><span>PE ${isNum(pe.value) && pe.value > 0 ? num(pe.value, 1) : "—"} · ROIC ${ro != null ? num(ro, 1) + "%" : "—"}</span>
           <span>${verdictTag(s.reason)} ${s.holding ? '<span class="tag tag--warn">回放持仓中</span>' : ""}</span></div></div>`;
     }).join("");
-    app.innerHTML = header("总览", overviewSteps()) + homeTabs("result") + alertPanel(tr) +
+    app.innerHTML = header("总览", overviewSteps()) + homeTabs("result") + staleBanner() + alertPanel(tr) +
       `<div class="kpi-grid">
         ${kpi("股票池", RUN.universe_size, "只", `估值够低的 ${cheap} 只`, cheap / total, "--muted")}
         ${kpi("通过全部筛选", fin.length, "只", `占股票池 ${num(fin.length / total * 100, 0)}%`, fin.length / total, "--cat-1")}
         ${kpi("便宜且回报高", q.sweet.length, "只", "PE–ROIC 图左上角，点击去看 →", q.sweet.length / total, "--good", "kpi-card--sweet", "#/map")}
         ${kpi("回放中持仓", holding, "只", "按规则现在还拿着", fin.length ? holding / fin.length : 0, "--cat-2")}
       </div>
-      <div class="panel"><h2>筛选漏斗</h2><p class="hint">每一步只看上一步留下来的股票。到「全部股票」页看每只被哪一步筛掉、为什么；到「规则」页看每一步的门槛。</p><div class="funnel">${renderFunnel()}</div></div>
+      <div class="panel"><h2>筛选漏斗</h2><p class="hint help">每一步只看上一步留下来的股票。到「全部股票」页看每只被哪一步筛掉、为什么；到「规则」页看每一步的门槛。</p><div class="funnel">${renderFunnel()}</div></div>
       <div class="panel"><h2>通过全部筛选的股票（${fin.length} 只）</h2>
-        <p class="hint">按打分排序：估值越低、自由现金流占利润越高、AI 判断原因越偏暂时性，分越高。回放收益按「全部格子的预算」算。点卡片看详情。</p>
+        <p class="hint help">按打分排序：估值越低、自由现金流占利润越高、AI 判断原因越偏暂时性，分越高。回放收益按「全部格子的预算」算。点卡片看详情。</p>
         ${fin.length ? `<div class="stock-cards" id="cards">${cards}</div>` : '<div class="empty">这次没有股票通过全部筛选。可以到「规则」页看门槛，或换一个股票池。</div>'}
         ${fin.length > SHOW ? `<button class="more-btn" id="morecards">展开其余 ${fin.length - SHOW} 只</button>` : ""}
         ${fin.length ? verdictBarHtml(fin) : ""}</div>`;
@@ -424,13 +492,13 @@
     const stocks = RUN.stocks || [], fin = finalistRows();
     const pbAll = pbRows(stocks).sort((a, b) => (a.s.status === "passed" ? 0 : 1) - (b.s.status === "passed" ? 0 : 1) || a.v.percentile - b.v.percentile);
     app.innerHTML = header("总览", overviewSteps()) + homeTabs("map") +
-      `<div class="panel"><div class="panel__head"><div><h2 id="qtitle"></h2><p class="hint" id="qhint"></p></div>
+      `<div class="panel"><div class="panel__head"><div><h2 id="qtitle"></h2><p class="hint help" id="qhint"></p></div>
         <div class="seg" id="qseg"><button data-v="pe_ttm">横轴 PE</button><button data-v="pb">横轴 PB</button></div></div>
         <div class="svg-wrap" id="quad"></div>
         <div class="legend-row"><div class="legend-items">${legendHtml(["pass", "later", "dear", "na"])}<span class="legend-item"><i class="dot dot--diamond" style="background:var(--muted)"></i>超出范围，画在边上</span></div>
         <span id="qskip"></span></div></div>
       <div class="panel"><div class="panel__head"><div><h2>PB 在自身 10 年里的位置</h2>
-        <p class="hint">每行一只股票，左端是它近 10 年 PB 最低，右端是最高。蓝色带是中间 80% 的时候，竖线是中位数，圆点是现在。圆点越靠左，越接近历史最便宜。</p></div>
+        <p class="hint help">每行一只股票，左端是它近 10 年 PB 最低，右端是最高。蓝色带是中间 80% 的时候，竖线是中位数，圆点是现在。圆点越靠左，越接近历史最便宜。</p></div>
         <div class="seg" id="pbseg"><button data-v="pass" class="on">通过筛选的</button><button data-v="all">全部（按位置排序）</button></div></div>
         <div class="svg-wrap svg-wrap--scroll" id="pbrange"></div></div>`;
     const drawQ = (metric) => {
@@ -688,10 +756,10 @@
       if (!st) return `<p class="muted">没通过粗筛，不在观察池。你研究后仍想买，可以对 AI 说「把${esc(nm)}改成研究中」。</p>`;
       return `<p>现在是 ${decisionTag(st)}。${st === "观察池" ? "通过粗筛的股票默认在观察池。" : ""}</p>` +
         (sz ? `<p>按「仓位」规则，这一档最多占总资金 <b>${num(sz.total_pct, 1)}%</b>，每格约 <b>${num(sz.per_lot_pct, 2)}%</b>。最多同时拿 ${esc(sz.max_positions)} 只。</p>` : "") +
-        `<p class="hint">研究完由你定状态。对 AI 说「把${esc(nm)}改成研究中」或「改成确认可买」，它写进 <code>config/decisions.yaml</code>，仓位跟着变。</p>`;
+        `<p class="hint help">研究完由你定状态。对 AI 说「把${esc(nm)}改成研究中」或「改成确认可买」，它写进 <code>config/decisions.yaml</code>，仓位跟着变。</p>`;
     };
     const researchPanel = (card, cardBody, sz) => `<div class="panel research" id="research"><h2>细筛：研究这只股票</h2>
-      <p class="hint">三步：AI 先查为什么便宜 → 值得继续就开跟踪，写假设、记证据 → 你定状态。所有股票的进度在「研究」页。</p>
+      <p class="hint help">三步：AI 先查为什么便宜 → 值得继续就开跟踪，写假设、记证据 → 你定状态。所有股票的进度在「研究」页。</p>
       <div class="rs-step"><div class="rs-no">1</div><div class="rs-body"><h3>AI 查的原因</h3>${cardBody}</div></div>
       <div class="rs-step"><div class="rs-no">2</div><div class="rs-body"><h3>假设和证据</h3>${trackHtml(card)}</div></div>
       <div class="rs-step"><div class="rs-no">3</div><div class="rs-body"><h3>你的结论</h3>${conclusionHtml(sz)}</div></div></div>`;
@@ -735,19 +803,19 @@
         ${stat("回放收益", signed(sm.total_return_on_budget))}
         ${stat("同期一直持有", signed(sm.buy_and_hold))}
       </div>
-      <div class="panel"><div class="panel__head"><div><h2>估值走廊</h2><p class="hint">蓝线是估值，蓝色带是每个时点「只用当时以前的数据」算出的 10%~90% 分位区间，虚线是中位数。蓝线贴着带子下沿，就是历史上便宜的时候。${used.length === 1 && metrics.length > 1 ? "这只按规则只看 " + esc(names[used[0]] || used[0]) + "。" : ""}</p></div>
+      <div class="panel"><div class="panel__head"><div><h2>估值走廊</h2><p class="hint help">蓝线是估值，蓝色带是每个时点「只用当时以前的数据」算出的 10%~90% 分位区间，虚线是中位数。蓝线贴着带子下沿，就是历史上便宜的时候。${used.length === 1 && metrics.length > 1 ? "这只按规则只看 " + esc(names[used[0]] || used[0]) + "。" : ""}</p></div>
         <div class="seg" id="mseg">${metrics.map((m) => `<button data-m="${esc(m)}" class="${m === first ? "on" : ""}">${esc(names[m] || m)}</button>`).join("")}</div></div>
         <div class="corridor-split"><div class="chart" id="c1"></div><div class="gauge-box svg-wrap" id="gauge"></div></div></div>
       <div class="grid">
-        <div class="panel"><h2>ROIC 逐年</h2><p class="hint">ROIC = 税后经营利润 ÷（股东权益 + 有息负债）。只用已经公布的年报。悬停看分子分母。</p><div class="svg-wrap">${roicBarsSVG(d.roic_years, roLine)}</div></div>
-        <div class="panel"><h2>现金流（最近 ${esc(RUN.rules.cashflow.years)} 个财年）</h2><p class="hint">自由现金流 = 经营现金流 − 资本开支。绿色柱子长期比紫色（利润）矮，说明利润没有变成现金。</p><div class="svg-wrap">${cashBarsSVG(cf.years)}</div></div>
+        <div class="panel"><h2>ROIC 逐年</h2><p class="hint help">ROIC = 税后经营利润 ÷（股东权益 + 有息负债）。只用已经公布的年报。悬停看分子分母。</p><div class="svg-wrap">${roicBarsSVG(d.roic_years, roLine)}</div></div>
+        <div class="panel"><h2>现金流（最近 ${esc(RUN.rules.cashflow.years)} 个财年）</h2><p class="hint help">自由现金流 = 经营现金流 − 资本开支。绿色柱子长期比紫色（利润）矮，说明利润没有变成现金。</p><div class="svg-wrap">${cashBarsSVG(cf.years)}</div></div>
       </div>
       <div class="grid stock-checks">
         <div class="panel"><h2>粗筛每一步的判断</h2>${stepFlowHtml(d.steps)}</div>
         ${researchPanel(card, cardHtml, sz)}
-        <div class="panel"><h2>监控清单</h2><p class="hint">基本面按最新年报计算；任何一盏灯变红，按规则停止加格。</p>${monitorHtml(d.monitor)}</div>
+        <div class="panel"><h2>监控清单</h2><p class="hint help">基本面按最新年报计算；任何一盏灯变红，按规则停止加格。</p>${monitorHtml(d.monitor)}</div>
       </div>
-      <div class="panel" style="margin-top:var(--panel-gap)"><h2>网格回放（近 ${esc(RUN.rules.grid.replay_years)} 年）</h2><p class="hint">箭头是回放里的买卖点。${op ? "目前回放中持有，虚线是持仓均价和下一格。" : "虚线是「如果今天开始」的计划格子和止损线。"}青色虚线：估值回到中位数时的大致价格（假设账面或盈利不变）。</p>
+      <div class="panel" style="margin-top:var(--panel-gap)"><h2>网格回放（近 ${esc(RUN.rules.grid.replay_years)} 年）</h2><p class="hint help">箭头是回放里的买卖点。${op ? "目前回放中持有，虚线是持仓均价和下一格。" : "虚线是「如果今天开始」的计划格子和止损线。"}青色虚线：估值回到中位数时的大致价格（假设账面或盈利不变）。</p>
         ${rp.ok ? '<div class="chart" id="c2"></div>' : `<div class="empty">${esc(rp.note || "没有回放")}</div>`}
         <h2 style="margin-top:14px">每一轮赚了多少</h2><p class="hint">按实际投入算。红色赚钱、绿色亏钱（A 股习惯）；虚线框是还没卖的这一轮。最大回撤 ${signed(sm.max_drawdown)}，完成 ${sm.campaigns == null ? "—" : sm.campaigns} 轮，赚钱 ${sm.wins == null ? "—" : sm.wins} 轮。</p>
         <div class="svg-wrap">${campaignBarsSVG(rp.campaigns, op)}</div></div>
@@ -882,14 +950,14 @@
       <div class="board__list">${cols[k].length ? cols[k].map(mini).join("") : '<div class="empty">没有</div>'}</div></div>`).join("")}</div>`;
     const step2 = hub ? `假设和证据写在 Hub 工作区：「给上汽集团建一条假设，按 Hub 的假设模板写，linked_entities 写 600104.SH。」` :
       `「帮我给美的开一个跟踪，先提三条值得验证的假设，每条写清怎么验证、什么情况说明想错了。」之后「按美的的假设，找最近三个月的证据记进去」。想每天自动找：「把美的的跟踪改成每天扫描，再帮我设一个每天收盘后运行的定时任务」。`;
-    const howto = `<div class="panel"><h2>怎么做细筛</h2>
+    const howto = `<div class="panel help"><h2>怎么做细筛</h2>
       <p>估值、现金流这些能写成门槛的，粗筛已经做完。剩下「便宜是暂时的还是长期的」「壁垒在变强还是变弱」没法写成门槛，要研究。分三步，每步对你的 AI 说一句：</p>
       <table class="howto"><tbody>
         <tr><td><b>1. 查原因</b></td><td>「把还没有原因卡的股票逐只查清楚为什么便宜，写成原因卡。」AI 上网查公告、财报、新闻，判断是暂时性、结构性还是看不清，每条依据带出处。${RUN.reason_queue ? `现在有 <b>${RUN.reason_queue}</b> 只还没查或已过期。` : ""}</td></tr>
         <tr><td><b>2. 开跟踪</b></td><td>原因卡是暂时性或看不清、你想继续研究的，才开跟踪；判为结构性的一般不用开。${step2}</td></tr>
         <tr><td><b>3. 定状态</b></td><td>「把美的改成研究中」或「改成确认可买」。状态决定仓位档位，只有你说了 AI 才改。</td></tr>
       </tbody></table>
-      <p class="hint">假设成不成立由你决定：AI 只记证据，碰到「什么情况说明想错了」会单独提醒你，不会自己改结论。点下面任一只股票，进个股页的「细筛」区看这三步。</p></div>`;
+      <p class="hint help">假设成不成立由你决定：AI 只记证据，碰到「什么情况说明想错了」会单独提醒你，不会自己改结论。点下面任一只股票，进个股页的「细筛」区看这三步。</p></div>`;
     const themes = topics.filter((t) => t.kind === "theme");
     const orphan = topics.filter((t) => t.kind !== "theme" && !t.symbols.some((x) => bySym[x]));
     const tcards = themes.concat(orphan).map((t) => topicCard(t, bySym)).join("");
@@ -899,8 +967,8 @@
         <p><a href="${esc(hub.url)}" target="_blank" rel="noopener noreferrer">打开 Hub 看板 ↗</a>（要先在 Hub 的 hub-ui 文件夹运行 <code>npm start</code>）</p>
         ${topics.length ? `<p class="hint">下面是接入 Hub 前在 tracking/ 里写的跟踪，不会自动搬过去；要搬就让 AI 按 Hub 的假设模板重写。</p>` : ""}</div>` : "";
     app.innerHTML = header("研究", "细筛：AI 查原因 → 你写假设、AI 找证据 → 你定状态") + howto +
-      `<div class="panel"><h2>每只股票研究到哪了</h2><p class="hint">标签是原因卡的判断。点卡片进个股页的细筛区。</p>${board}</div>` + hubPanel +
-      (tcards ? `<div class="panel"><h2>主题跟踪</h2><p class="hint">一个主题关联几只股票，放不进单只股票的页面，所以列在这里。${orphan.length ? "没有出现在这次结果里的个股跟踪也放在这里。" : ""}</p></div>${tcards}
+      `<div class="panel"><h2>每只股票研究到哪了</h2><p class="hint help">标签是原因卡的判断。点卡片进个股页的细筛区。</p>${board}</div>` + hubPanel +
+      (tcards ? `<div class="panel"><h2>主题跟踪</h2><p class="hint help">一个主题关联几只股票，放不进单只股票的页面，所以列在这里。${orphan.length ? "没有出现在这次结果里的个股跟踪也放在这里。" : ""}</p></div>${tcards}
         <div class="legend-items" style="font-size:12px;color:var(--text-secondary)"><span class="legend-item"><i class="dot" style="background:var(--good)"></i>支持（▲）</span><span class="legend-item"><i class="dot" style="background:var(--critical)"></i>反对（▼）</span><span class="legend-item"><i class="dot" style="background:var(--muted)"></i>中性</span></div>` : "") +
       (probs.length ? `<div class="panel"><h2>格式有问题的文件</h2><ul>${probs.map((p) => `<li>${esc(p)}</li>`).join("")}</ul></div>` : "");
   }
@@ -1051,7 +1119,7 @@
       `<div class="panel rule-howto"><div class="rule-howto__icon">AI</div><div><h2>这个页面只用来看，改规则交给你的 AI</h2>
         <p>每一项下面都有一句示范，复制给你的 AI（Claude Code、Codex、Cursor 都行）。它会改规则文件、检查有没有写错，再重跑一遍让看板更新。也可以一次说好几条，比如「估值门槛放宽到 20% 分位，网格每跌 10% 加一格，改完重跑」。</p></div></div>` +
       partHead("1/5", "选股", "粗筛用客观门槛，程序自动跑；细筛是主观判断，AI 帮你查，最后你拍板。") +
-      `<div class="panel"><h2>粗筛顺序</h2><p class="hint">从左到右一关一关过，前一关没过的股票后面不再看。数字是这次运行的结果。</p><div class="flow">${flow}</div></div>` +
+      `<div class="panel"><h2>粗筛顺序</h2><p class="hint help">从左到右一关一关过，前一关没过的股票后面不再看。数字是这次运行的结果。</p><div class="flow">${flow}</div></div>` +
       ruleBlock("1", "估值够低", `<p>拿现在的 ${esc(ms.join(" 和 "))}，和这只股票<b>自己过去 ${v.lookback_years} 年</b>比，排个位置（分位）。</p>
         <p>排在最便宜的 <b>${v.max_percentile}%</b> 以内才算够低，也就是比过去 ${100 - v.max_percentile}% 的时候都便宜。${(v.metrics || []).length > 1 ? (v.mode === "all" ? "两个指标<b>都要</b>够低。" : "两个指标<b>任一个</b>够低就算过。") : ""}</p>
         <p>上市不满 <b>${v.min_history_years} 年</b>的不看，历史太短，比不出高低。</p>
@@ -1114,7 +1182,7 @@
         <p>回放是一只一只股票的，不是整个组合。想看全股票池每一只按规则回放的结果，对 AI 说「跑一遍回测」。</p>${sayAI("跑一遍回测")}</div>
         <div class="panel"><h2>数据不全时</h2><p>${R0.on_missing === "pass" ? "当作<b>过了</b>，宽松一些。不过回放要求现金流明确过关才买，这类股票在回放里不会买入。" : "当作<b>没过</b>，宁可漏掉也不放进来。全部股票页里这类股票标「数据不足」。"}</p>${sayAI(R0.on_missing === "pass" ? "数据不全的股票当作没过" : "数据不全的股票先放过，我自己看")}</div>
         <div class="panel"><h2>估值地图的分界线</h2><p>只影响画图，不影响筛选。ROIC 高于 <b>${ch.quadrant_roic}%</b> 算回报高；PE 分界线${isNum(ch.quadrant_pe) ? `是 <b>${ch.quadrant_pe}</b>` : "用股票池的中位数"}，PB 分界线${isNum(ch.quadrant_pb) ? `是 <b>${ch.quadrant_pb}</b>` : "用股票池的中位数"}。</p>${sayAI("四象限的 ROIC 分界线改成 15%")}</div></div>
-      <details class="panel raw-rules"><summary>看原始规则文件（给 AI 和想自己改的人）</summary><p class="hint">文件在 config/rules.yaml。每一项上方都有中文注释。</p><pre class="code">${esc(r.text || JSON.stringify(used, null, 2))}</pre></details>`;
+      <details class="panel raw-rules"><summary>看原始规则文件（给 AI 和想自己改的人）</summary><p class="hint help">文件在 config/rules.yaml。每一项上方都有中文注释。</p><pre class="code">${esc(r.text || JSON.stringify(used, null, 2))}</pre></details>`;
     app.querySelectorAll("[data-copy]").forEach((b) => b.addEventListener("click", () => {
       const t = b.getAttribute("data-copy");
       const done = () => { b.textContent = "已复制"; setTimeout(() => { b.textContent = "复制"; }, 1500); };
@@ -1137,7 +1205,7 @@
       <p>建议现在加个书签：Windows 按 <b>Ctrl + D</b>，Mac 按 <b>⌘ + D</b>。地址是 <code>${esc(location.origin)}/</code>。</p>
       <p>书签打不开，是看板没在运行：Mac 双击项目文件夹里的 <code>avr.command</code>，Windows 双击 <code>avr.bat</code>，或者对你的 AI 说「打开看板」。双击弹出的窗口看的时候别关，关了看板就停了。</p>
       <h2>数据</h2>
-      <p>默认用免费的 <a href="https://github.com/akfamily/akshare" target="_blank" rel="noopener noreferrer">AKShare</a>，不是实时的：行情是每天收盘价，估值历史大约每周一个点。想换成今天的数据，对 AI 说「用最新数据重跑一遍」；想每天自动更新，说「帮我设成每个工作日收盘后自动更新」。</p>
+      <p>默认用免费的 <a href="https://github.com/akfamily/akshare" target="_blank" rel="noopener noreferrer">AKShare</a>，不是实时的：行情是每天收盘价，估值历史大约每周一个点。想换成今天的数据，点右上角「刷新数据」，约 5 分钟；想每天自动更新，说「帮我设成每个工作日收盘后自动更新」。</p>
       <h2>要知道的局限</h2><ul>
       <li>回放是一只一只股票按规则模拟过去，不是整个组合的回测。${isNum(cost) && cost > 0 ? `每笔买卖按 ${esc(cost)}% 扣了交易费用。` : ""}</li>
       <li>股票池是今天的成分股，中途被剔除的公司不在里面，回放结果会比真实情况好看。</li>
@@ -1153,6 +1221,7 @@
     const h = location.hash || "#/";
     try {
       if (!RUN) RUN = await getJSON("/api/run");
+      if (!REF) await loadRefresh();
     } catch (e) {
       app.innerHTML = `<div class="panel"><h2>还没有结果</h2><p>${esc(e.message)}</p></div>`;
       return;
