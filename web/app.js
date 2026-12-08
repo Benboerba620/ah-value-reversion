@@ -398,7 +398,7 @@
         <div class="stock-card__foot"><span>PE ${isNum(pe.value) && pe.value > 0 ? num(pe.value, 1) : "—"} · ROIC ${ro != null ? num(ro, 1) + "%" : "—"}</span>
           <span>${verdictTag(s.reason)} ${s.holding ? '<span class="tag tag--warn">回放持仓中</span>' : ""}</span></div></div>`;
     }).join("");
-    app.innerHTML = header("总览", "估值够低 → 行业适用 → 现金流过关 → AI 查原因 → 网格回放和监控") + homeTabs("result") + alertPanel(tr) +
+    app.innerHTML = header("总览", overviewSteps()) + homeTabs("result") + alertPanel(tr) +
       `<div class="kpi-grid">
         ${kpi("股票池", RUN.universe_size, "只", `估值够低的 ${cheap} 只`, cheap / total, "--muted")}
         ${kpi("通过全部筛选", fin.length, "只", `占股票池 ${num(fin.length / total * 100, 0)}%`, fin.length / total, "--cat-1")}
@@ -423,7 +423,7 @@
     setNav("home");
     const stocks = RUN.stocks || [], fin = finalistRows();
     const pbAll = pbRows(stocks).sort((a, b) => (a.s.status === "passed" ? 0 : 1) - (b.s.status === "passed" ? 0 : 1) || a.v.percentile - b.v.percentile);
-    app.innerHTML = header("总览", "估值够低 → 行业适用 → 现金流过关 → AI 查原因 → 网格回放和监控") + homeTabs("map") +
+    app.innerHTML = header("总览", overviewSteps()) + homeTabs("map") +
       `<div class="panel"><div class="panel__head"><div><h2 id="qtitle"></h2><p class="hint" id="qhint"></p></div>
         <div class="seg" id="qseg"><button data-v="pe_ttm">横轴 PE</button><button data-v="pb">横轴 PB</button></div></div>
         <div class="svg-wrap" id="quad"></div>
@@ -848,12 +848,18 @@
         ${t.body ? `<div class="topic__body">${esc(t.body)}</div>` : ""}</div>`;
   }
 
+  // 总览副标题：粗筛的步骤按这次结果实际跑的写，改了规则也对得上
+  function overviewSteps() {
+    const steps = (RUN.funnel || []).map((f) => f.title);
+    return (steps.length ? steps.join(" → ") + " → " : "") + "细筛（AI 查原因，你定状态）→ 网格回放和监控";
+  }
+
   // ---------- 研究（细筛进度） ----------
   // 原因卡、跟踪、状态是细筛的三步；这一页按状态列出所有股票，主题跟踪放下面
   async function renderResearch() {
     setNav("research");
     let data = { topics: [], problems: [] };
-    try { data = await getJSON("/api/tracking"); } catch (e) { /* 空 */ }
+    try { data = await getJSON("/api/tracking"); } catch (e) { data.problems = [`看板读跟踪和细筛状态时出错（${e.message}）。在项目文件夹运行 check，或对 AI 说「检查一下配置」，看是哪个文件。`]; }
     const hub = data.hub;
     const topics = data.topics.filter((t) => !hub || !t.example);
     const bySym = {};

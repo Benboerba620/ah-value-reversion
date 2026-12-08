@@ -12,6 +12,8 @@ irm https://raw.githubusercontent.com/Benboerba620/visual-stock/main/install.ps1
 
 或者在 GitHub 页面点绿色「Code」→「Download ZIP」，解压后双击 `install.bat`。
 
+国内不开代理时，上面这行命令可能卡住：它要先从 raw.githubusercontent.com 下载脚本，这个地址国内时好时坏。卡住了按 Ctrl+C 停掉，改用下载 ZIP 的办法；装了 git 的，也可以 `git clone https://github.com/Benboerba620/visual-stock.git` 后双击里面的 `install.bat`。
+
 Mac / Linux：打开「终端」，粘贴回车：
 
 ```bash
@@ -60,4 +62,4 @@ curl -fsSL https://raw.githubusercontent.com/Benboerba620/visual-stock/main/inst
 
 ## 卸载
 
-删掉整个项目文件夹。安装脚本没有改动系统里的其他东西（Windows 上如果是它用 winget 装的 Python，可以在「设置 → 应用」里卸载）。
+设过每天自动更新的，先运行 `daily --unschedule` 取消（定时任务记在系统里，不在项目文件夹里）。然后删掉整个项目文件夹。安装脚本没有改动系统里的其他东西（Windows 上如果是它用 winget 装的 Python，可以在「设置 → 应用」里卸载）。

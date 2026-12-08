@@ -18,6 +18,7 @@ from typing import Dict, List, Tuple
 
 import yaml
 
+from . import TextEncodingError, load_yaml, read_user_text
 from .symbols import normalize
 
 STATES = ("研究中", "确认可买")
@@ -29,7 +30,9 @@ def load(path: Path) -> Tuple[Dict[str, str], List[str]]:
     if not path.exists():
         return {}, []
     try:
-        data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+        data = load_yaml(read_user_text(path)) or {}
+    except TextEncodingError as exc:
+        return {}, [str(exc)]
     except yaml.YAMLError as exc:
         return {}, [f"{path.name} 格式写错了（多半是缩进或冒号）：{exc}"]
     if not isinstance(data, dict):

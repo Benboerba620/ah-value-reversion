@@ -8,7 +8,7 @@
 ---
 title: 美的：海外自有品牌能不能撑起估值
 kind: stock                 # stock 跟踪一只股票 / theme 跟踪一个主题（可以关联多只股票）
-symbols: [000333]           # 关联的股票，看板的个股页会显示这份跟踪
+symbols: ["000333"]         # 关联的股票，看板的个股页会显示这份跟踪
 status: active              # active 跟踪中 / paused 暂停 / closed 结束
 scan: weekly                # daily / weekly / off：多久让 AI 扫描一次新证据
 last_scanned: 2026-12-06    # AI 上次扫描的日期（AI 扫描完更新）
@@ -38,6 +38,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 import yaml
 
+from . import TextEncodingError, load_yaml, read_user_text
 from .reasons import _FRONT, _to_date
 from .symbols import normalize
 
@@ -55,7 +56,7 @@ def parse_topic(text: str, filename: str = "") -> Tuple[Optional[Dict[str, Any]]
     if not m:
         return None, [f"{filename}: 开头要有 --- 包起来的字段区"]
     try:
-        meta = yaml.safe_load(m.group(1)) or {}
+        meta = load_yaml(m.group(1)) or {}
     except yaml.YAMLError as exc:
         return None, [f"{filename}: 字段区格式错误：{exc}"]
     if not isinstance(meta, dict):
@@ -139,7 +140,15 @@ def load_topics(folder: Path) -> Tuple[List[Dict[str, Any]], List[str]]:
     for f in sorted(folder.glob("*.md")):
         if f.name.startswith("_") or f.name.lower() == "readme.md":
             continue
-        t, errs = parse_topic(f.read_text(encoding="utf-8"), f.name)
+        try:  # 一份读不出来只记一条问题，不连累其他跟踪
+            text = read_user_text(f)
+        except TextEncodingError as exc:
+            problems.append(str(exc))
+            continue
+        except OSError as exc:
+            problems.append(f"{f.name}: 读不了：{exc}")
+            continue
+        t, errs = parse_topic(text, f.name)
         problems += errs
         if t:
             topics.append(t)
