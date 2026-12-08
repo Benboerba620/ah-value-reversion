@@ -72,7 +72,7 @@ curl -fsSL https://raw.githubusercontent.com/Benboerba620/visual-stock/main/inst
 - Windows：`.venv\Scripts\python.exe -X utf8 -m avr serve --open`（`-X utf8` 让中文输出一律用 UTF-8，否则中文 Windows 上你读到的可能是乱码）
 - macOS / Linux：`.venv/bin/python -m avr serve --open`
 
-地址是 <http://127.0.0.1:8765/>。端口被占用时加 `--port 8766`。
+地址是 <http://127.0.0.1:8765/>。不要自己换端口。端口被占时 `serve` 会说明是谁占着：同一个项目的看板会直接打开；别的看板就关掉它再开；只有别的软件占着时才按提示换端口。
 
 ## 4. 告诉用户接下来能做什么
 
