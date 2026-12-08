@@ -1,4 +1,5 @@
 """Tushare 数据源（用手写的小样本，不放真实下载的数据）和 daily 命令。"""
+import datetime as dt
 import json
 import zipfile
 
@@ -73,7 +74,8 @@ def test_schedule_texts(cfg):
     plist = daily.launchd_plist(cfg, "18:30")
     assert "<key>Hour</key><integer>18</integer>" in plist and plist.count("<key>Weekday</key>") == 5
     assert daily.cron_line(cfg, "7:05").startswith("5 7 * * 1-5 ") and daily.CRON_MARK in daily.cron_line(cfg, "7:05")
-    assert "MON,TUE,WED,THU,FRI" in daily.windows_cmd(cfg, "18:30")
+    xml = daily.windows_task_xml(cfg, "18:30", today=dt.date(2026, 12, 7))
+    assert "<StartBoundary>2026-12-07T18:30:00</StartBoundary>" in xml and xml.count("day/>") == 5
     with pytest.raises(ValueError):
         daily.cron_line(cfg, "25:00")
 

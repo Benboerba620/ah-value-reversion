@@ -23,6 +23,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 import yaml
 
+from . import TextEncodingError, load_yaml, read_user_text
 from .symbols import normalize
 
 VERDICTS = {"temporary": "暂时性", "structural": "结构性", "unclear": "看不清"}
@@ -49,7 +50,7 @@ def parse_card(text: str, filename: str = "", today: Optional[dt.date] = None) -
     if not m:
         return None, [f"{filename}: 开头要有 --- 包起来的字段区"]
     try:
-        meta = yaml.safe_load(m.group(1)) or {}
+        meta = load_yaml(m.group(1)) or {}
     except yaml.YAMLError as exc:
         return None, [f"{filename}: 字段区格式错误：{exc}"]
     if not isinstance(meta, dict):
@@ -107,7 +108,15 @@ def load_cards(folder: Path, today: Optional[dt.date] = None) -> Tuple[Dict[str,
     for path in sorted(folder.glob("*.md")):
         if path.name.startswith("_") or path.name.upper() == "README.MD":
             continue
-        card, errs = parse_card(path.read_text(encoding="utf-8-sig"), path.name, today)
+        try:  # 一张读不出来只记一条问题，不连累其他原因卡
+            text = read_user_text(path)
+        except TextEncodingError as exc:
+            problems.append(str(exc))
+            continue
+        except OSError as exc:
+            problems.append(f"{path.name}: 读不了：{exc}")
+            continue
+        card, errs = parse_card(text, path.name, today)
         if errs:
             problems.extend(errs)
         elif card:

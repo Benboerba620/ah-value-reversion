@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import mimetypes
+import os
 import sys
 import threading
 import webbrowser
@@ -17,7 +18,7 @@ from pathlib import Path
 from typing import Any, Optional, Tuple
 from urllib.parse import unquote, urlparse
 
-from . import command
+from . import __version__, command, load_yaml, read_user_text
 from .config import Config
 from .symbols import normalize
 
@@ -102,6 +103,9 @@ def make_handler(cfg: Config, demo: bool):
         def _route(self) -> None:
             path = unquote(urlparse(self.path).path)
             data_dir, mode = current()
+            if path == "/api/version":  # 再次打开看板时用来认出「这个端口上已经是我」
+                self._json(200, {"app": "visual-stock", "version": __version__, "root": str(cfg.root)})
+                return
             if path == "/api/run":
                 f = data_dir / "run.json"
                 if not f.exists():
@@ -141,9 +145,9 @@ def make_handler(cfg: Config, demo: bool):
                 # parsed：文件现状解析后的结果，看板拿它和这次结果用的规则比，提示「改了还没重跑」
                 import yaml
 
-                text = (cfg.config_dir / "rules.yaml").read_text(encoding="utf-8")
+                text = read_user_text(cfg.config_dir / "rules.yaml")
                 try:
-                    parsed = yaml.safe_load(text)
+                    parsed = load_yaml(text)
                 except yaml.YAMLError:
                     parsed = None
                 if isinstance(parsed, dict):
@@ -154,7 +158,7 @@ def make_handler(cfg: Config, demo: bool):
                     except (KeyError, TypeError):
                         pass
                 self._json(200, {"text": text, "parsed": parsed if isinstance(parsed, dict) else None,
-                                 "settings": (cfg.config_dir / "settings.yaml").read_text(encoding="utf-8")})
+                                 "settings": read_user_text(cfg.config_dir / "settings.yaml")})
                 return
             if path in ("/", "/index.html"):
                 self._file(WEB_DIR / "index.html", "text/html")
@@ -171,19 +175,58 @@ def make_handler(cfg: Config, demo: bool):
     return Handler
 
 
+class Server(ThreadingHTTPServer):
+    # Python 自带的网页服务默认打开「端口可重用」。Mac / Linux 上它只是让刚关掉的端口能马上再用；
+    # Windows 上它却允许第二个程序直接占用同一个端口，两个看板抢着回应浏览器，也不报错。所以 Windows 上关掉。
+    allow_reuse_address = os.name != "nt"
+
+
 def make_server(cfg: Config, host: str, port: int, demo: bool = False) -> ThreadingHTTPServer:
     data_dir, mode = result_dir(cfg, demo)  # 需要时先生成演示结果
-    httpd = ThreadingHTTPServer((host, port), make_handler(cfg, demo))
+    httpd = Server((host, port), make_handler(cfg, demo))
     httpd.avr_data_dir, httpd.avr_mode = data_dir, mode  # type: ignore[attr-defined]
     return httpd
+
+
+def running_dashboard(host: str, port: int) -> Optional[dict]:
+    """这个端口上如果已经是本项目的看板，返回它的版本和项目文件夹；不是就返回 None。不走代理。"""
+    import urllib.request
+
+    import urllib.error
+
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    try:
+        with opener.open(f"http://{host}:{port}/api/version", timeout=2) as r:
+            info = json.loads(r.read().decode("utf-8"))
+    except urllib.error.HTTPError as e:  # 0.3.0 以前的看板没有 /api/version，但回应头里写着 Server: avr
+        return {"app": "visual-stock", "version": "0.3.0 或更早", "root": "未知"} if str(e.headers.get("Server", "")).startswith("avr") else None
+    except Exception:
+        return None
+    return info if isinstance(info, dict) and info.get("app") == "visual-stock" else None
+
+
+def _port_busy(cfg: Config, host: str, port: int, exc: OSError, open_browser: bool) -> int:
+    """端口被占：是同一个看板就直接打开浏览器；是旧版或别的文件夹的看板就说清楚；别的程序就建议下一个端口。"""
+    other = running_dashboard(host, port)
+    url = f"http://{host}:{port}/"
+    if other and other.get("root") == str(cfg.root) and other.get("version") == __version__:
+        print(f"看板已经在运行：{url}" + ("，已打开浏览器。" if open_browser else ""))
+        if open_browser:
+            webbrowser.open(url)
+        return 0
+    if other:
+        print(f"端口 {port} 上已经有一个看板在运行（版本 {other.get('version')}，项目文件夹 {other.get('root')}），"
+              f"不是现在这个。关掉它的命令行窗口再打开，或者换个端口：{command(f'serve --port {port + 1}')}", file=sys.stderr)
+    else:
+        print(f"端口 {port} 被别的程序占用（{exc}）。换一个：{command(f'serve --port {port + 1}')}", file=sys.stderr)
+    return 1
 
 
 def serve(cfg: Config, host: str, port: int, demo: bool = False, open_browser: bool = False) -> None:
     try:
         httpd = make_server(cfg, host, port, demo)
     except OSError as exc:
-        print(f"端口 {port} 打不开（{exc}）。换一个：{command('serve --port 8766')}", file=sys.stderr)
-        sys.exit(1)
+        sys.exit(_port_busy(cfg, host, port, exc, open_browser))
     data_dir, mode = httpd.avr_data_dir, httpd.avr_mode  # type: ignore[attr-defined]
     label = "演示数据（虚构）" if mode == "demo" else "真实数据"
     print(f"看板已启动：http://{host}:{port}/   正在显示：{label}（{data_dir}）")

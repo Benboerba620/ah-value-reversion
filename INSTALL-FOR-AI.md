@@ -10,20 +10,49 @@
 
 安装脚本会自己找或装 Python、下载项目、建独立环境 `.venv`、装依赖、检查配置，再装入项目自带的数据快照（350 只的真实结果，几秒钟；快照缺失时改为现取 20 家典型公司，再取不到才生成虚构公司的演示结果）。它最后会启动看板网页并一直占着终端，所以给它加上「不打开看板」：
 
+先把项目下载下来，再在项目文件夹里运行安装脚本。国内不开代理时，github.com 一般能直连，但一行命令安装用到的 raw.githubusercontent.com 时好时坏，可能卡住不动，所以按下面的顺序来。
+
+**有 git（先运行 `git --version` 看看）：**
+
 Windows（PowerShell）：
+
+```powershell
+git clone --depth 1 https://github.com/Benboerba620/visual-stock.git
+cd visual-stock
+$env:AVR_NO_SERVE = "1"
+.\install.bat
+```
+
+macOS / Linux：
+
+```bash
+git clone --depth 1 https://github.com/Benboerba620/visual-stock.git
+cd visual-stock && bash install.sh --no-serve
+```
+
+**没有 git（Windows 默认没有）：** 下载压缩包，解压后运行安装脚本。
+
+```powershell
+$env:AVR_NO_SERVE = "1"
+Invoke-WebRequest -UseBasicParsing https://codeload.github.com/Benboerba620/visual-stock/zip/refs/heads/main -OutFile visual-stock.zip -TimeoutSec 300
+Expand-Archive visual-stock.zip . ; Rename-Item visual-stock-main visual-stock ; Remove-Item visual-stock.zip
+.\visual-stock\install.bat
+```
+
+macOS / Linux 没有 git 时：`curl -fL --retry 3 https://codeload.github.com/Benboerba620/visual-stock/tar.gz/refs/heads/main | tar xz && mv visual-stock-main visual-stock && cd visual-stock && bash install.sh --no-serve`。
+
+**一行命令安装**（上面两种都不行时再用；开着代理时最省事）：
 
 ```powershell
 $env:AVR_NO_SERVE = "1"
 irm https://raw.githubusercontent.com/Benboerba620/visual-stock/main/install.ps1 | iex
 ```
 
-macOS / Linux：
-
 ```bash
 curl -fsSL https://raw.githubusercontent.com/Benboerba620/visual-stock/main/install.sh | bash -s -- --no-serve
 ```
 
-已经把项目下载好了的话，在项目文件夹里运行 `bash install.sh --no-serve`（Windows PowerShell：先设 `$env:AVR_NO_SERVE = "1"`，再运行 `.\install.bat`）。
+下载卡住超过 1 分钟就停掉重试一次；还不行再问用户有没有代理。
 
 脚本最后打印「装好了」就是成功。失败时它会用中文说是哪一步、怎么办。常见情况：
 
@@ -31,7 +60,7 @@ curl -fsSL https://raw.githubusercontent.com/Benboerba620/visual-stock/main/inst
 |---|---|
 | Mac 弹窗要装「命令行开发者工具」 | 请用户点「安装」，装完你再运行一次脚本 |
 | Windows 没有 Python，也没有 winget | 请用户到 python.org 装 Python 3.12，勾选「Add python.exe to PATH」，然后新开一个 PowerShell 再运行 |
-| 下载 GitHub 失败 | 网络问题。问用户有没有代理；或请用户在浏览器下载 ZIP 解压后，你在解压出的文件夹里运行脚本 |
+| 下载 GitHub 失败 | 网络问题。按上面的顺序换一种下载方法再试；都不行，问用户有没有代理 |
 | pip 装依赖失败 | 脚本会自动换清华镜像重试一次；还失败就把报错原文给用户看，并查 `requirements.txt` 里哪个包装不上 |
 
 不要用 `sudo pip`，也不要把依赖装进系统 Python。
@@ -40,7 +69,7 @@ curl -fsSL https://raw.githubusercontent.com/Benboerba620/visual-stock/main/inst
 
 在项目文件夹里，用后台方式启动（不要阻塞你自己的会话）：
 
-- Windows：`.venv\Scripts\python.exe -m avr serve --open`
+- Windows：`.venv\Scripts\python.exe -X utf8 -m avr serve --open`（`-X utf8` 让中文输出一律用 UTF-8，否则中文 Windows 上你读到的可能是乱码）
 - macOS / Linux：`.venv/bin/python -m avr serve --open`
 
 地址是 <http://127.0.0.1:8765/>。端口被占用时加 `--port 8766`。

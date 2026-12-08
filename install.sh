@@ -46,14 +46,24 @@ elif [ -n "${BASH_SOURCE:-}" ] && [ -f "$(dirname "${BASH_SOURCE[0]}")/avr/__ini
   HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 elif [ -f "./$NAME/avr/__init__.py" ]; then
   HERE="$(pwd)/$NAME"
-  echo "已有 $HERE，直接用它（要更新代码：cd 进去运行 git pull）"
+  echo "已有 ${HERE}，直接用它（要更新代码：cd 进去运行 git pull）"
 else
+  # 国内直连 GitHub 时好时坏：git 下载试两次（太慢就断开重来），不行再下载压缩包（curl 自己重试三次）
+  GOT=0
+  [ -e "$NAME" ] && fail "当前文件夹里已经有 ${NAME}，但不是完整的项目（可能是上次没下载完）。把它删掉或换一个文件夹，再运行一次。"
   if git --version >/dev/null 2>&1; then
-    git clone --depth 1 "https://github.com/$REPO.git" "$NAME" || fail "下载失败（git clone）。检查网络后再运行一次；连不上 GitHub 可以挂代理。"
-  else
-    echo "没有 git，改为下载压缩包"
-    curl -fsSL "https://codeload.github.com/$REPO/tar.gz/refs/heads/main" | tar xz ||
-      fail "下载失败。检查网络后再运行一次；连不上 GitHub 可以挂代理。"
+    for i in 1 2; do
+      rm -rf "$NAME"
+      if git -c http.lowSpeedLimit=1000 -c http.lowSpeedTime=30 clone --depth 1 "https://github.com/$REPO.git" "$NAME"; then GOT=1; break; fi
+      echo "git 下载没成功（第 $i 次）"
+    done
+    [ "$GOT" = "1" ] || rm -rf "$NAME"
+  fi
+  if [ "$GOT" != "1" ]; then
+    echo "改为下载压缩包"
+    rm -rf "$NAME-main"
+    curl -fsSL --retry 3 --connect-timeout 20 --max-time 300 "https://codeload.github.com/$REPO/tar.gz/refs/heads/main" | tar xz ||
+      fail "下载失败：连 GitHub 不稳定。过几分钟再运行一次；还不行就开代理。"
     mv "$NAME-main" "$NAME"
   fi
   HERE="$(pwd)/$NAME"

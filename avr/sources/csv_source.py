@@ -56,7 +56,8 @@ class Source(DataSource):
         return df
 
     def profile(self, symbol: str) -> Dict[str, Any]:
-        df = self._read("profile.csv").fillna("")
+        df = self._read("profile.csv")
+        df = df.astype(object).where(df.notna(), "")  # 整列空着时 pandas 读成数字列，直接 fillna("") 以后会报错
         want = normalize(symbol).symbol
         for _, row in df.iterrows():
             try:

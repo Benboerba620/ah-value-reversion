@@ -115,6 +115,26 @@ def cmd_daily(args) -> int:
     return daily.run_daily(cfg)
 
 
+def _encoding_hint(cfg) -> None:
+    """不是 UTF-8 但读得出来的文件（多半是 Windows 上用 PowerShell 5.1 或旧记事本存的），提醒改回 UTF-8。"""
+    from . import TextEncodingError, text_encoding
+
+    files = sorted(cfg.config_dir.glob("*.yaml")) + [
+        f for d in ("tracking", "reasons") for f in sorted((cfg.root / d).glob("*.md"))
+        if not f.name.startswith("_") and f.name.lower() != "readme.md"]  # 和读跟踪、原因卡时跳过的一样
+    odd = []
+    for f in files:
+        try:
+            enc = text_encoding(f)
+        except (OSError, TextEncodingError):
+            continue  # 读不出来的已经在上面列成问题
+        if enc != "utf-8":
+            odd.append(f"{f.relative_to(cfg.root)}（{'GBK' if enc == 'gb18030' else 'UTF-16'}）")
+    if odd:
+        print(f"提醒：{len(odd)} 个文件不是 UTF-8 编码，现在能读，但别的工具可能显示乱码：{'、'.join(odd)}。"
+              "让 AI 把它们改存成 UTF-8；Windows 上别用 PowerShell 5.1 的 Set-Content 或 > 写这些文件。")
+
+
 def cmd_check(args) -> int:
     from .reasons import load_cards
     from .rules import available_rules
@@ -153,6 +173,7 @@ def cmd_check(args) -> int:
     for p in dproblems:
         print(f"  - {p}")
     problems = problems + tproblems + dproblems
+    _encoding_hint(cfg)
     try:
         import akshare  # noqa: F401
     except ImportError:
@@ -242,6 +263,14 @@ def cmd_probe(args) -> int:
 
 
 def main(argv=None) -> int:
+    if sys.stdout is None or sys.stderr is None:  # pythonw.exe（Windows 定时任务）没有窗口：输出记进 data/daily.out.log
+        from pathlib import Path
+
+        log = Path(__file__).resolve().parents[1] / "data" / "daily.out.log"
+        log.parent.mkdir(parents=True, exist_ok=True)
+        fh = open(log, "a", encoding="utf-8")
+        sys.stdout = sys.stdout or fh
+        sys.stderr = sys.stderr or fh
     # Windows 旧控制台默认不是 UTF-8，打印中文出错时用替代字符，不让程序崩
     for stream in (sys.stdout, sys.stderr):
         try:

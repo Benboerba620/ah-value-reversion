@@ -26,6 +26,25 @@ jobs:
       - run: python -m avr check
       - run: python -m avr demo
       - run: python -m pytest -q -W error::UserWarning:avr
+      # 没用一键安装（没有 .venv）时，Windows 定时任务也要能在项目文件夹里跑起来
+      - name: Windows 没有 .venv 时 daily --schedule 也能按时执行
+        if: runner.os == 'Windows'
+        shell: powershell
+        timeout-minutes: 25
+        run: |
+          python -m avr snapshot
+          python -m avr daily --schedule
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          $x = schtasks /Query /TN "ah-value-reversion daily" /XML | Out-String
+          $x
+          if ($x -notmatch [regex]::Escape("<WorkingDirectory>$PWD</WorkingDirectory>")) { throw 'working directory not set' }
+          if ($x -notmatch 'pythonw\.exe') { throw 'not using pythonw' }
+          schtasks /Run /TN "ah-value-reversion daily"
+          for ($i = 0; $i -lt 120; $i++) { if (Test-Path data\daily.log) { break }; Start-Sleep 10 }
+          Get-Content data\daily.log, data\daily.out.log -ErrorAction SilentlyContinue
+          python -m avr daily --unschedule
+          if (-not (Test-Path data\daily.log)) { exit 1 }
+          exit 0
 
   # 一键安装：在干净的机器上真跑一遍安装脚本（不打开看板）
   install-unix:
@@ -78,8 +97,13 @@ jobs:
         run: |
           .\avr.bat daily --schedule
           if ($LASTEXITCODE -ne 0) { exit 1 }
-          schtasks /Query /TN "ah-value-reversion daily"
+          $x = schtasks /Query /TN "ah-value-reversion daily" /XML | Out-String
           if ($LASTEXITCODE -ne 0) { exit 1 }
+          $x
+          # 笔记本用电池也跑、错过了开机后补跑、不弹窗、工作目录是项目文件夹
+          foreach ($want in '<DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>', '<StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>', '<StartWhenAvailable>true</StartWhenAvailable>', '.venv\Scripts\pythonw.exe', "<WorkingDirectory>$PWD</WorkingDirectory>") {
+            if (-not $x.Contains($want)) { throw "task xml missing: $want" }
+          }
           schtasks /Run /TN "ah-value-reversion daily"
           for ($i = 0; $i -lt 120; $i++) { if (Test-Path data\daily.log) { break }; Start-Sleep 10 }
           Get-Content data\daily.log -ErrorAction SilentlyContinue

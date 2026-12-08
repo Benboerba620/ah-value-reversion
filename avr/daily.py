@@ -5,7 +5,7 @@
   python -m avr daily --unschedule  取消自动跑
 
 定时任务用系统自带的功能：Mac 用 launchd（电脑睡着错过了，醒来后补跑），Linux 用 crontab，
-Windows 用「任务计划程序」。电脑关机时不会跑。
+Windows 用「任务计划程序」（后台运行不弹窗；用电池也跑；错过了开机后补跑）。电脑关机时不会跑。
 """
 from __future__ import annotations
 
@@ -14,9 +14,10 @@ import platform
 import subprocess
 import sys
 import time
-from datetime import datetime
+from datetime import date, datetime
 from pathlib import Path
-from typing import List, Tuple
+from typing import List, Optional, Tuple
+from xml.sax.saxutils import escape as xml_escape
 
 from .config import Config
 
@@ -59,16 +60,10 @@ def run_daily(cfg: Config) -> int:
 
 
 def launcher(cfg: Config) -> List[str]:
-    """定时任务要执行的命令：有一键安装的 .venv 就用 avr.sh / avr.bat，否则用当前 Python。"""
-    root = cfg.root
-    if os.name == "nt":
-        bat = root / "avr.bat"
-        if (root / ".venv" / "Scripts" / "python.exe").exists() and bat.exists():
-            return [str(bat), "daily"]
-    else:
-        sh = root / "avr.sh"
-        if (root / ".venv" / "bin" / "python").exists() and sh.exists():
-            return [str(sh), "daily"]
+    """Mac / Linux 定时任务要执行的命令：有一键安装的 .venv 就用 avr.sh，否则用当前 Python（任务里会先进项目文件夹）。"""
+    sh = cfg.root / "avr.sh"
+    if (cfg.root / ".venv" / "bin" / "python").exists() and sh.exists():
+        return [str(sh), "daily"]
     return [sys.executable, "-m", "avr", "daily"]
 
 
@@ -105,11 +100,72 @@ def cron_line(cfg: Config, at: str) -> str:
     return f'{minute} {hour} * * 1-5 cd "{cfg.root}" && {cmd} >> "{log_path(cfg).with_suffix(".out.log")}" 2>&1 {CRON_MARK}'
 
 
-def windows_cmd(cfg: Config, at: str) -> List[str]:
+def windows_action(cfg: Config) -> Tuple[str, str]:
+    """Windows 定时任务执行的程序和参数。
+
+    用 pythonw.exe：不弹黑色命令行窗口（输出写进 data/daily.out.log，见 __main__）。
+    -X utf8：中文一律按 UTF-8 读写，和 avr.bat 里的 PYTHONUTF8=1 一样。
+    有一键安装的 .venv 用它，否则用当前这个 Python；工作目录在任务里设成项目文件夹，python -m avr 才找得到代码。
+    """
+    venv = cfg.root / ".venv" / "Scripts" / "pythonw.exe"
+    if venv.exists():
+        exe = venv
+    else:
+        cur = Path(sys.executable)
+        exe = cur.with_name("pythonw.exe") if cur.with_name("pythonw.exe").exists() else cur
+    return str(exe), "-X utf8 -m avr daily"
+
+
+def windows_task_xml(cfg: Config, at: str, today: Optional[date] = None) -> str:
+    """Windows 任务计划程序的任务描述。
+
+    不用 schtasks 的普通参数建任务：那样建出来的任务默认「用电池时不启动」「错过了不补跑」，
+    也设不了工作目录。这里写明：用电池也跑、错过了开机后补跑、工作目录是项目文件夹、最多跑 2 小时。
+    """
     hour, minute = _parse_at(at)
-    tr = " ".join(f'"{a}"' for a in launcher(cfg))
-    return ["schtasks", "/Create", "/F", "/SC", "WEEKLY", "/D", "MON,TUE,WED,THU,FRI",
-            "/ST", f"{hour:02d}:{minute:02d}", "/TN", TASK, "/TR", tr]
+    exe, args = windows_action(cfg)
+    start = f"{(today or date.today()).isoformat()}T{hour:02d}:{minute:02d}:00"
+    days = "".join(f"<{d}/>" for d in ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday"))
+    return f"""<?xml version="1.0" encoding="UTF-16"?>
+<Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
+  <RegistrationInfo><Description>策略可视化：每个工作日自动更新（python -m avr daily）</Description></RegistrationInfo>
+  <Triggers>
+    <CalendarTrigger>
+      <StartBoundary>{start}</StartBoundary>
+      <Enabled>true</Enabled>
+      <ScheduleByWeek><DaysOfWeek>{days}</DaysOfWeek><WeeksInterval>1</WeeksInterval></ScheduleByWeek>
+    </CalendarTrigger>
+  </Triggers>
+  <Principals>
+    <Principal id="Author"><LogonType>InteractiveToken</LogonType><RunLevel>LeastPrivilege</RunLevel></Principal>
+  </Principals>
+  <Settings>
+    <MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy>
+    <DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>
+    <StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>
+    <StartWhenAvailable>true</StartWhenAvailable>
+    <ExecutionTimeLimit>PT2H</ExecutionTimeLimit>
+    <Enabled>true</Enabled>
+  </Settings>
+  <Actions Context="Author">
+    <Exec>
+      <Command>{xml_escape(exe)}</Command>
+      <Arguments>{args}</Arguments>
+      <WorkingDirectory>{xml_escape(str(cfg.root))}</WorkingDirectory>
+    </Exec>
+  </Actions>
+</Task>
+"""
+
+
+def _console_text(raw: bytes) -> str:
+    """schtasks 的报错按系统语言的编码输出（中文 Windows 是 GBK），解码后原样给用户看。"""
+    for enc in ("utf-8", "mbcs", "gb18030"):
+        try:
+            return raw.decode(enc).strip()
+        except (UnicodeDecodeError, LookupError):
+            continue
+    return raw.decode("utf-8", "replace").strip()
 
 
 def _plist_path() -> Path:
@@ -149,8 +205,14 @@ def _schedule(cfg: Config, at: str) -> str:
                     "第一次自动跑后看 data/daily.log 有没有新的一行；没有的话，把项目文件夹移到主目录下再设一次。")
         return f"已设好：每个工作日 {at} 自动更新（Mac launchd，电脑睡着时错过的醒来后补跑）。{note}"
     if system == "Windows":
-        subprocess.run(windows_cmd(cfg, at), check=True, capture_output=True)
-        return f"已设好：每个工作日 {at} 自动更新（Windows 任务计划程序，任务名「{TASK}」）。电脑要开着。"
+        xml = cfg.data_dir / "daily-task.xml"
+        xml.parent.mkdir(parents=True, exist_ok=True)
+        xml.write_text(windows_task_xml(cfg, at), encoding="utf-16")  # schtasks 要 UTF-16 的任务描述
+        r = subprocess.run(["schtasks", "/Create", "/F", "/TN", TASK, "/XML", str(xml)], capture_output=True)
+        if r.returncode:
+            raise RuntimeError(_console_text(r.stderr or r.stdout) or f"schtasks 返回 {r.returncode}")
+        return (f"已设好：每个工作日 {at} 自动更新（Windows 任务计划程序，任务名「{TASK}」）。"
+                "后台运行，不弹窗口；用电池也跑；电脑睡着或关机错过了，开机后补跑。")
     current = subprocess.run(["crontab", "-l"], capture_output=True, text=True).stdout
     lines = [ln for ln in current.splitlines() if CRON_MARK not in ln] + [cron_line(cfg, at)]
     subprocess.run(["crontab", "-"], input="\n".join(lines) + "\n", text=True, check=True)

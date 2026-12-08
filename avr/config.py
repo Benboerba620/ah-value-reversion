@@ -11,6 +11,8 @@ from typing import Any, Dict, List, Optional
 
 import yaml
 
+from . import TextEncodingError, load_yaml, read_user_text
+
 ROOT = Path(__file__).resolve().parent.parent
 CONFIG_DIR = ROOT / "config"
 
@@ -223,7 +225,9 @@ def _load_yaml(path: Path) -> Dict[str, Any]:
     if not path.exists():
         raise ConfigError(f"找不到配置文件 {path}")
     try:
-        data = yaml.safe_load(path.read_text(encoding="utf-8"))
+        data = load_yaml(read_user_text(path))
+    except TextEncodingError as exc:
+        raise ConfigError(str(exc)) from exc
     except yaml.YAMLError as exc:
         raise ConfigError(f"{path.name} 格式写错了（多半是缩进或冒号）：{exc}") from exc
     if not isinstance(data, dict):

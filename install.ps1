@@ -23,6 +23,7 @@ function Install-AhValueReversion {
 
     # 返回能用的 Python（命令 + 前置参数），找不到返回 $null。
     # 注意：Windows 自带的 python.exe 可能只是「去应用商店安装」的占位程序，必须真的运行一次才知道能不能用。
+    # 要 64 位、3.9 以上；ARM 芯片的 Windows 要 3.12 以上。32 位 Python 和 ARM 上的旧版 Python 没有 pandas 等依赖的现成安装包，装不上。
     function Find-Python {
         $candidates = @(
             @{ Exe = 'py'; Pre = @('-3') },
@@ -33,7 +34,7 @@ function Install-AhValueReversion {
         )
         foreach ($c in $candidates) {
             try {
-                $out = & $c.Exe @($c.Pre) -c "import sys; print('ok'); sys.exit(0 if sys.version_info >= (3, 9) else 1)" 2>$null
+                $out = & $c.Exe @($c.Pre) -c "import sys, struct, platform; arm = platform.machine().lower() in ('arm64', 'aarch64'); ok = sys.version_info >= ((3, 12) if arm else (3, 9)) and struct.calcsize('P') == 8; print('ok' if ok else 'no'); sys.exit(0 if ok else 1)" 2>$null
                 if ($LASTEXITCODE -eq 0 -and "$out" -match 'ok') { return $c }
             } catch {}
         }
@@ -45,7 +46,7 @@ function Install-AhValueReversion {
         $py = Find-Python
         if (-not $py) {
             if (Get-Command winget -ErrorAction SilentlyContinue) {
-                Write-Host '没找到可用的 Python，用 winget 安装 Python 3.12（只装给当前用户，不需要管理员）'
+                Write-Host '没找到可用的 Python（要 64 位、3.9 以上；ARM 芯片的电脑要 3.12 以上），用 winget 安装 Python 3.12（只装给当前用户，不需要管理员）'
                 winget install -e --id Python.Python.3.12 --scope user --accept-package-agreements --accept-source-agreements
                 $env:Path = [Environment]::GetEnvironmentVariable('Path', 'User') + ';' + [Environment]::GetEnvironmentVariable('Path', 'Machine')
                 $py = Find-Python
@@ -68,19 +69,31 @@ function Install-AhValueReversion {
             Write-Host "已有 $here，直接用它"
         } else {
             $target = Join-Path (Get-Location).Path $Name
-            $git = Get-Command git -ErrorAction SilentlyContinue
-            if ($git) {
-                git clone --depth 1 "https://github.com/$Repo.git" $target
-                if ($LASTEXITCODE -ne 0) { Fail '下载失败（git clone）。检查网络后再运行一次；连不上 GitHub 可以挂代理。' }
-            } else {
-                Write-Host '没有 git，改为下载压缩包'
+            # 国内直连 GitHub 时好时坏：git 下载试两次（太慢就断开重来），不行再下载压缩包（试三次）
+            $got = $false
+            if (Test-Path $target) { Fail "当前文件夹里已经有 $Name，但不是完整的项目（可能是上次没下载完）。把它删掉或换一个文件夹，再运行一次。" }
+            if (Get-Command git -ErrorAction SilentlyContinue) {
+                for ($i = 1; $i -le 2 -and -not $got; $i++) {
+                    if (Test-Path $target) { Remove-Item -Recurse -Force $target }
+                    git -c http.lowSpeedLimit=1000 -c http.lowSpeedTime=30 clone --depth 1 "https://github.com/$Repo.git" $target
+                    $got = ($LASTEXITCODE -eq 0)
+                    if (-not $got) { Write-Host "git 下载没成功（第 $i 次）" }
+                }
+                if (-not $got -and (Test-Path $target)) { Remove-Item -Recurse -Force $target }
+            }
+            if (-not $got) {
+                Write-Host '改为下载压缩包'
                 $zip = Join-Path $env:TEMP "$Name-main.zip"
                 $tmp = Join-Path $env:TEMP "$Name-unzip"
-                try {
-                    Invoke-WebRequest -UseBasicParsing -Uri "https://codeload.github.com/$Repo/zip/refs/heads/main" -OutFile $zip
-                } catch {
-                    Fail '下载失败。检查网络后再运行一次；连不上 GitHub 可以挂代理。'
+                for ($i = 1; $i -le 3 -and -not $got; $i++) {
+                    try {
+                        Invoke-WebRequest -UseBasicParsing -Uri "https://codeload.github.com/$Repo/zip/refs/heads/main" -OutFile $zip -TimeoutSec 300
+                        $got = $true
+                    } catch {
+                        Write-Host "压缩包下载没成功（第 $i 次）：$($_.Exception.Message)"
+                    }
                 }
+                if (-not $got) { Fail '下载失败：连 GitHub 不稳定。过几分钟再运行一次；还不行就开代理，或在浏览器打开 https://github.com/Benboerba620/visual-stock 点「Code → Download ZIP」，解压后双击 install.bat。' }
                 if (Test-Path $tmp) { Remove-Item -Recurse -Force $tmp }
                 Expand-Archive -Path $zip -DestinationPath $tmp -Force
                 Move-Item -Path (Join-Path $tmp "$Name-main") -Destination $target
